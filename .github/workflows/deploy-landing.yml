@@ -131,16 +131,16 @@ jobs:
             landing-root/ \
             ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:${{ env.SITE_ROOT }}/
 
-      # Корень закрыт basic-auth на уровне бэкенда, поэтому проверяем не содержимое
-      # страницы, а что защита на месте и файлы хаба доехали.
+      # Корень закрыт кодом доступа на уровне бэкенда (своя страница входа + кука),
+      # поэтому проверяем не содержимое панели, а что защита на месте и файлы хаба доехали.
       - name: Smoke test
         run: |
           code=$(curl -s -o /dev/null -w '%{http_code}' -m 15 https://indigosmart.ru/)
-          [ "$code" = "401" ] || { echo "FAILED: корень отдал $code вместо 401 — панель должна быть под паролем"; exit 1; }
-          curl -sI -m 15 https://indigosmart.ru/ | grep -qi 'www-authenticate: *basic'             || { echo "FAILED: нет заголовка WWW-Authenticate — браузер не покажет окно логина"; exit 1; }
+          [ "$code" = "401" ] || { echo "FAILED: корень отдал $code вместо 401 — панель должна быть закрыта кодом"; exit 1; }
+          curl -s -m 15 -H 'Accept: text/html' https://indigosmart.ru/ | grep -q 'name="code"' || { echo "FAILED: на корне нет формы входа по коду"; exit 1; }
           curl -sf -m 15 -o /dev/null https://indigosmart.ru/thumbs/cosmograph.webp             || { echo "FAILED: файлы хаба не доехали"; exit 1; }
           # Несуществующий путь обязан отдавать 404. Раньше catch-all подставлял
-          # сюда index.html панели — это обходило basic-auth и плодило дубли.
+          # сюда index.html панели — это обходило защиту и плодило дубли.
           missing=$(curl -s -o /dev/null -w '%{http_code}' -m 15 https://indigosmart.ru/zzz-should-not-exist)
           [ "$missing" = "404" ] || { echo "FAILED: несуществующий путь отдал $missing вместо 404"; exit 1; }
-          echo "OK: корень под basic-auth, 404 честная, файлы хаба на месте"
+          echo "OK: корень закрыт кодом, 404 честная, файлы хаба на месте"
