@@ -142,3 +142,12 @@ main { max-width: 1240px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 48px); }
   html { scroll-behavior: auto; }
   [data-reveal], [data-scroll] { filter: none; transform: none; }
 }
+
+/* ---------- Уровни качества (html[data-q] ставят fx.js и jelly.js) ---------- */
+/* Размытие под стеклом пересчитывается каждый кадр поверх живой сцены — это
+   одна из самых дорогих вещей на слабых устройствах. */
+html[data-q="mid"] .glass { backdrop-filter: blur(10px) saturate(130%); -webkit-backdrop-filter: blur(10px) saturate(130%); }
+html[data-q="low"] .glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(10, 16, 70, .8); }
+/* Анимированный filter: blur на больших блоках тоже дорогой — на слабых только прозрачность и сдвиг. */
+html[data-q="low"] [data-reveal], html[data-q="low"] [data-scroll], html[data-q="low"] .gauge { filter: none !important; }
+html[data-q="low"] .gauge__num { text-shadow: none; }

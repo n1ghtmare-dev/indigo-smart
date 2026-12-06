@@ -13,6 +13,26 @@
   const FROZEN = Object.values(DBG).some((v) => v !== null);
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // Уровень качества по железу: 0 — слабое, 1 — среднее, 2 — мощное.
+  // jelly.js уточнит его по видеокарте и подстроит по реальному FPS.
+  // ?q=low|mid|high — принудительно (для проверки).
+  const QUALITY = (() => {
+    const forcedName = Q.get('q');
+    const forced = ['low', 'mid', 'high'].indexOf(forcedName);
+    if (forced >= 0) return { tier: forced, forced: true };
+    const n = navigator, mem = n.deviceMemory || 4, cores = n.hardwareConcurrency || 4;
+    const saveData = !!(n.connection && n.connection.saveData);
+    const small = Math.min(screen.width, screen.height) < 500;
+    let tier = 2;
+    if (mem <= 4 || cores <= 4 || small) tier = 1;
+    if (mem <= 2 || cores <= 2 || saveData) tier = 0;
+    return { tier, forced: false };
+  })();
+  window.__QUALITY = QUALITY;
+  document.documentElement.dataset.q = ['low', 'mid', 'high'][QUALITY.tier];
+  const GLOW = [0, 0.5, 1][QUALITY.tier];   // shadowBlur — дорогой на слабых
+  const DENSITY = [0.4, 0.7, 1][QUALITY.tier];
+
   const loader = document.getElementById('loader');
   const numEl = document.getElementById('lnum');
   const labelEl = document.getElementById('llabel');
@@ -23,7 +43,7 @@
   const g = cv.getContext('2d');
   let W = 0, H = 0, cx = 0, cy = 0, R = 0;
   function size() {
-    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const dpr = Math.min(devicePixelRatio || 1, [1, 1.5, 2][QUALITY.tier]);
     W = innerWidth; H = innerHeight;
     cv.width = W * dpr; cv.height = H * dpr;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -70,7 +90,7 @@
     if (p > 0.001) {
       const hc = mixColor(p);
       g.shadowColor = rgba(hc, 0.9);
-      g.shadowBlur = 16;
+      g.shadowBlur = 16 * GLOW;
       g.lineWidth = 2.5;
       // Градиент вдоль дуги — тот же, что у делений (если браузер умеет конический).
       if (g.createConicGradient) {
@@ -125,7 +145,7 @@
     life: 0.75 + burstRand() * 0.6,
     c: tk.c,
   }));
-  const SPARKS = Array.from({ length: 80 }, () => ({
+  const SPARKS = Array.from({ length: Math.round(80 * DENSITY) }, () => ({
     a: burstRand() * Math.PI * 2,
     v: 280 + burstRand() * 1700,
     life: 0.45 + burstRand() * 0.55,
@@ -208,7 +228,7 @@
     const items = els.map((el, k) => {
       const box = el.getBoundingClientRect();
       const delay = k * 0.085;
-      const count = Math.round(clamp(box.width * box.height / 2600, 10, 32));
+      const count = Math.round(clamp(box.width * box.height / 2600, 10, 32) * DENSITY);
       const parts = Array.from({ length: count }, () => {
         const tx = box.left + r() * box.width, ty = box.top + r() * box.height;
         const mx = (origin.x + tx) / 2, my = (origin.y + ty) / 2;
@@ -247,7 +267,7 @@
         // Появляется у желешки, ярче всего в полёте, гаснет вспышкой на месте.
         const a = u0 < 1 ? Math.min(1, u0 * 5) : 1 - (u0 - 1) / 0.25;
         g.shadowColor = rgba(p.c, 0.9);
-        g.shadowBlur = 10;
+        g.shadowBlur = 10 * GLOW;
         // Шлейф сужается к хвосту: два штриха — широкий тусклый и тонкий яркий.
         g.strokeStyle = rgba(p.c, a * 0.35);
         g.lineWidth = p.s * 2.2;

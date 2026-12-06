@@ -9,8 +9,25 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-const isSmall = Math.min(innerWidth, innerHeight) < 700;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------- Качество: от самых слабых устройств до мощных ----------
+// Стартовый уровень выбирает fx.js по железу (ядра, память, экран, экономия
+// трафика); здесь он уточняется по видеокарте и дальше подстраивается по
+// реальному времени кадра: сначала падает разрешение, потом уровень.
+//  dpr      — потолок плотности пикселей
+//  detail   — детализация тела (вершин ≈ 10·detail²)
+//  bloom    — свечение (полноэкранная постобработка)
+//  glass    — настоящее преломление (лишний проход рендера сцены)
+//  bgScale  — разрешение фона относительно экрана (он плавный — можно мельче)
+//  bgEvery  — фон обновляется раз в N кадров (он медленный)
+//  fps      — потолок кадров в секунду
+const TIERS = [
+  { dpr: 1,   detail: 16, bloom: false, glass: false, bgScale: 0.3,  bgEvery: 3, fps: 30 },
+  { dpr: 1.5, detail: 28, bloom: true,  glass: true,  bgScale: 0.42, bgEvery: 2, fps: 60, bloomScale: 0.5 },
+  { dpr: 2,   detail: 44, bloom: true,  glass: true,  bgScale: 0.6,  bgEvery: 1, fps: 60, bloomScale: 1 },
+];
+let tier = window.__QUALITY?.tier ?? 2;
 
 // Таймлайн интро (секунды от вспышки, которую запускает fx.js).
 const REVEAL = 2.2;     // желешка начинает уплывать на место, проявляется контент
@@ -29,7 +46,8 @@ const FREEZE = num('t') ?? (num('asm') !== null ? REVEAL + ASM_DELAY + num('asm'
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({
-    antialias: true, powerPreference: 'high-performance',
+    antialias: tier >= 2, // MSAA дорог на мобильных; на слабых сглаживание даёт мягкость стекла
+    powerPreference: 'high-performance',
     preserveDrawingBuffer: FREEZE !== null, // для скриншотов в отладке
   });
 } catch (e) {
@@ -37,7 +55,13 @@ try {
   window.__fx?.ready();
   throw e;
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, isSmall ? 1.5 : 2));
+// Программный рендер и старые мобильные видеокарты — сразу на минимум.
+{
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  if (!window.__QUALITY?.forced && /SwiftShader|llvmpipe|softpipe|Software|Basic Render|Mali-[4T]\d{1,2}\b|Adreno \(TM\) [1-5]\d\d\b|PowerVR (SGX|Rogue G)/i.test(gpu)) tier = 0;
+}
 renderer.setSize(innerWidth, innerHeight);
 renderer.domElement.className = 'scene';
 document.body.prepend(renderer.domElement);
@@ -79,10 +103,10 @@ const bg = new THREE.Mesh(
   new THREE.PlaneGeometry(2, 2),
   new THREE.ShaderMaterial({
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uWide: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uWide: { value: 1 }, uLite: { value: 0 } },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.9999, 1.0); }`,
     fragmentShader: `
-      varying vec2 vUv; uniform float uTime, uAspect, uWide;
+      varying vec2 vUv; uniform float uTime, uAspect, uWide, uLite;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       vec3 irid(float h){ return 0.5 + 0.5 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67))); }
 
@@ -138,14 +162,17 @@ const bg = new THREE.Mesh(
         float keep = mix(mix(0.12, 1.0, smoothstep(-0.02, 0.28, p.y)),
                          mix(0.12, 1.0, smoothstep(-0.25, 0.3, p.x)), uWide);
         vec4 w;
-        w = wave(p, -0.55, 0.62, 0.12, 3.0, t, 0.6, L);  col = mix(col, w.rgb * 0.6, w.a * 0.35 * keep);
-        w = wave(p,  0.45, 0.10, 0.10, 5.1, t, 0.5, L);  col = mix(col, w.rgb * 0.7, w.a * 0.45 * keep);
+        if (uLite < 0.5) { // дальние размытые волны — только не на слабых
+          w = wave(p, -0.55, 0.62, 0.12, 3.0, t, 0.6, L);  col = mix(col, w.rgb * 0.6, w.a * 0.35 * keep);
+          w = wave(p,  0.45, 0.10, 0.10, 5.1, t, 0.5, L);  col = mix(col, w.rgb * 0.7, w.a * 0.45 * keep);
+        }
         w = wave(p,  0.30, 0.02, 0.15, 2.6, t, 0.12, L); col = mix(col, w.rgb * 0.85, w.a * 0.85 * keep); // за желешкой
         w = wave(p,  0.85, 0.66, 0.30, 1.0, t, 0.05, L); col = mix(col, w.rgb, w.a * keep);               // большая сверху справа
         w = wave(p, -0.18,-0.43, 0.30, 0.0, t, 0.05, L); col = mix(col, w.rgb, w.a * keep);               // большая снизу
 
         // Боке: редкие мягкие огоньки.
         for (int i = 0; i < 7; i++) {
+          if (uLite > 0.5) break;
           float fi = float(i);
           vec2 c = vec2(hash(vec2(fi, 1.7)) - 0.5, hash(vec2(fi, 9.1)) - 0.5) * vec2(uAspect, 1.0);
           c += 0.03 * vec2(sin(t * 1.3 + fi), cos(t * 1.1 + fi * 2.0));
@@ -165,8 +192,24 @@ const bg = new THREE.Mesh(
   })
 );
 bg.frustumCulled = false;
-bg.renderOrder = -1;
-scene.add(bg);
+// Фон рисуется в маленькую текстуру (он плавный — потери не видно) и отдаётся
+// сцене как готовая картинка: и экран, и проход преломления стекла берут её,
+// а не считают тяжёлый шейдер для каждого пикселя дважды.
+const bgScene = new THREE.Scene();
+bgScene.add(bg);
+const bgCam = new THREE.Camera();
+const halfFloatOK = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+const bgRT = new THREE.WebGLRenderTarget(2, 2, {
+  type: halfFloatOK ? THREE.HalfFloatType : THREE.UnsignedByteType, // half float — без полос в тёмных градиентах
+  depthBuffer: false, generateMipmaps: false,
+  minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+});
+scene.background = bgRT.texture;
+function renderBg() {
+  renderer.setRenderTarget(bgRT);
+  renderer.render(bgScene, bgCam);
+  renderer.setRenderTarget(null);
+}
 
 // ---------- Свет ----------
 const key = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -201,13 +244,9 @@ halo.position.z = -1.2;
 scene.add(halo);
 
 // Тело.
-let bodyGeo = new THREE.IcosahedronGeometry(1, isSmall ? 30 : 46);
-bodyGeo.deleteAttribute('normal');
-bodyGeo.deleteAttribute('uv');
-bodyGeo = mergeVertices(bodyGeo);
-const posAttr = bodyGeo.getAttribute('position');
-posAttr.setUsage(THREE.DynamicDrawUsage);
-const dirs = Float32Array.from(posAttr.array); // единичные направления
+// Геометрию строит buildBody() под уровень качества (ниже, после формы колючек).
+let bodyGeo = new THREE.BufferGeometry();
+let posAttr, dirs, vBump, vSpike, bodyDetail = 0;
 
 const bodyMat = new THREE.MeshPhysicalMaterial({
   color: 0xc8d8ff,
@@ -289,12 +328,28 @@ function radius(x, y, z, t, bump, spikeI) {
                  + 0.02 * Math.sin(4 * z + 2.3 * x + t * 2.3));
 }
 const DEPTH = 0.9; // почти шар, чуть сплюснут спереди назад
-// Колючки неподвижны относительно тела — считаем один раз на вершину.
-const vBump = new Float32Array(dirs.length / 3);
-const vSpike = new Uint8Array(dirs.length / 3);
-for (let i = 0, j = 0; i < dirs.length; i += 3, j++) {
-  const [b, k] = spikeShape(dirs[i], dirs[i + 1], dirs[i + 2]);
-  vBump[j] = b; vSpike[j] = k;
+// Геометрия под уровень качества. Колючки неподвижны относительно тела —
+// их вклад считаем один раз на вершину, а в кадре только «дыхание».
+function buildBody(detail) {
+  let geo = new THREE.IcosahedronGeometry(1, detail);
+  geo.deleteAttribute('normal');
+  geo.deleteAttribute('uv');
+  geo = mergeVertices(geo);
+  posAttr = geo.getAttribute('position');
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  dirs = Float32Array.from(posAttr.array); // единичные направления
+  vBump = new Float32Array(dirs.length / 3);
+  vSpike = new Uint8Array(dirs.length / 3);
+  for (let i = 0, j = 0; i < dirs.length; i += 3, j++) {
+    const [b, k] = spikeShape(dirs[i], dirs[i + 1], dirs[i + 2]);
+    vBump[j] = b; vSpike[j] = k;
+  }
+  const old = bodyGeo;
+  bodyGeo = geo;
+  body.geometry = geo;
+  sheen.geometry = geo;
+  old.dispose();
+  bodyDetail = detail;
 }
 
 // Глаза — стеклянные шарики, как на референсе: тёмно-синий центр, светлый
@@ -367,13 +422,33 @@ const eyes = [-1, 1].map((side) => {
 const EYE_X = 0.36, EYE_Y = 0.12;
 
 // ---------- Постобработка: мягкое свечение ----------
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.35, 0.9);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
+// Создаётся только если уровень её включает; без неё сцена рисуется сразу на
+// экран (минус полноэкранный буфер и два копирования).
+let composer = null, bloom = null;
+function ensureComposer() {
+  if (composer) return;
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.35, 0.9);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+}
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
+
+// Стекло: с настоящим преломлением или (на слабых) просто полупрозрачное —
+// без лишнего прохода рендера, перелив и блики остаются.
+function applyGlass(on) {
+  bodyMat.transmission = on ? 1 : 0;
+  bodyMat.transparent = !on;
+  // Без преломления у стекла не должно быть светлого рассеянного цвета (иначе
+  // оно молочное): тёмная основа, а образ держат отражения, перелив и блики.
+  bodyMat.opacity = on ? 1 : 0.62;
+  bodyMat.color.set(on ? 0xc8d8ff : 0x1c2c78);
+  bodyMat.envMapIntensity = on ? 1.4 : 1.25;
+  bodyMat.depthWrite = on; // прозрачному телу запись глубины даёт артефакты сортировки граней
+  bodyMat.needsUpdate = true;
+}
 
 // ---------- Взаимодействие ----------
 const pointer = new THREE.Vector2(0, 0);
@@ -423,18 +498,38 @@ function resize() {
   const viewW = viewH * aspect;
   if (w > 820) Object.assign(home, { x: viewW * 0.25, y: viewH * 0.02, s: 0.82 });
   else Object.assign(home, { x: 0, y: viewH * 0.23, s: 0.62 });
+  const T = TIERS[tier];
+  const pr = Math.min(devicePixelRatio || 1, T.dpr) * dynScale;
+  renderer.setPixelRatio(pr);
   renderer.setSize(w, h);
-  composer.setSize(w, h);
+  if (composer) {
+    composer.setPixelRatio(pr);
+    composer.setSize(w, h);
+    if (bloom && T.bloomScale < 1) bloom.setSize(w * pr * T.bloomScale, h * pr * T.bloomScale);
+  }
+  bgRT.setSize(Math.max(64, Math.ceil(w * T.bgScale)), Math.max(64, Math.ceil(h * T.bgScale)));
+  bgDirty = true;
   bg.material.uniforms.uAspect.value = aspect;
   bg.material.uniforms.uWide.value = w > 820 ? 1 : 0;
 }
+let dynScale = 1, bgDirty = true;
+function applyTier(n) {
+  tier = n;
+  const T = TIERS[n];
+  document.documentElement.dataset.q = ['low', 'mid', 'high'][n]; // CSS: размытие стекла и т.п.
+  applyGlass(T.glass);
+  if (T.bloom) ensureComposer();
+  if (bodyDetail !== T.detail) buildBody(T.detail);
+  bg.material.uniforms.uLite.value = n === 0 ? 1 : 0;
+  resize();
+}
 addEventListener('resize', resize);
-resize();
+applyTier(tier);
 
 // ---------- Кадр ----------
 const clock = new THREE.Clock();
 const tmp = new THREE.Vector3();
-let lastT = 0, introT = -1;
+let lastT = 0, introT = -1, frameN = 0;
 let introStart = Infinity;          // ставит fx.js в момент вспышки
 let ready = false, revealed = false, assembled = false;
 const easeInOut = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
@@ -464,7 +559,12 @@ function frame() {
   // Появление: из вспышки желешка «выпрыгивает» с пружинкой.
   const appear = elasticOut((t - 0.02) / 1.35);
   const glow = smooth(0, 1.3, t);
-  bg.material.uniforms.uTime.value = now;
+  frameN++;
+  if (bgDirty || FREEZE !== null || frameN % TIERS[tier].bgEvery === 0) {
+    bg.material.uniforms.uTime.value = now;
+    renderBg();
+    bgDirty = false;
+  }
 
   // Деформация тела.
   const pos = posAttr.array;
@@ -515,13 +615,17 @@ function frame() {
   jelly.rotation.z = calm ? 0 : Math.sin(now * 0.7) * 0.05;
 
   // Свечение: ореол дышит, bloom набирает силу вместе с появлением.
-  halo.material.opacity = glow * (0.5 + 0.08 * Math.sin(now * 1.6));
+  // Без преломления ореол просвечивает сквозь полупрозрачное тело и делает его
+  // молочным — на таком стекле он слабее.
+  halo.material.opacity = glow * (0.5 + 0.08 * Math.sin(now * 1.6)) * (TIERS[tier].glass ? 1 : 0.22);
   halo.position.x = jelly.position.x;
   halo.position.y = jelly.position.y;
   halo.scale.setScalar(5.2 * Math.max(0.2, appear) * (1 + (home.s - 1) * place) * (1 + 0.03 * Math.sin(now * 1.6)));
-  bloom.strength = 0.2 + 0.3 * glow;
-
-  composer.render();
+  const useBloom = TIERS[tier].bloom && composer;
+  if (useBloom) {
+    bloom.strength = 0.2 + 0.3 * glow;
+    composer.render();
+  } else renderer.render(scene, camera);
 
   // Сборка интерфейса — после рендера, когда позиция желешки на экране известна.
   if (!assembled && t >= REVEAL + ASM_DELAY) {
@@ -532,9 +636,41 @@ function frame() {
   }
 }
 
+// Цикл: потолок кадров по уровню (и 60 на экранах 120 Гц), 20 кадров, когда
+// первый экран прокручен, подстройка качества по реальному времени кадра.
+let lastRender = 0, ema = 0, emaN = 0, adaptAt = 0;
+function adapt(ms, nowMs) {
+  if (ms > 250) { emaN = 0; return; }          // вкладка была в фоне — не считаем
+  ema = emaN ? ema * 0.9 + ms * 0.1 : ms;
+  emaN++;
+  if (emaN < 40 || nowMs < adaptAt) return;
+  const target = 1000 / TIERS[tier].fps;
+  if (ema > target * 1.4) {                       // стабильно не успеваем
+    if (dynScale > 0.75) dynScale = Math.max(0.6, dynScale - 0.15);
+    else if (tier > 0) { dynScale = 1; applyTier(tier - 1); }
+    else return;
+    resize();
+    adaptAt = nowMs + 2000; emaN = 0;
+  } else if (ema < target * 0.85 && dynScale < 1) { // запас есть — возвращаем резкость
+    dynScale = Math.min(1, dynScale + 0.1);
+    resize();
+    adaptAt = nowMs + 5000; emaN = 0;
+  }
+}
+function loop() {
+  const nowMs = performance.now();
+  const off = scrollY > innerHeight * 1.1;        // желешка уплыла, виден только фон
+  const interval = off ? 50 : 1000 / TIERS[tier].fps * 0.9;
+  const ms = nowMs - lastRender;
+  if (ms < interval) return;
+  lastRender = nowMs;
+  if (!off && ready) adapt(ms, nowMs);
+  frame();
+}
+
 if (FREEZE !== null) {
-  window.__j = { renderer, composer, scene, camera, bg, bloom, frame };
+  window.__j = { renderer, composer, scene, camera, bg, bloom, frame, tier: () => tier };
   nextBlink = Infinity;
   if (Q.has('blink')) blinkStart = FREEZE - BLINK * 0.45;
   frame();
-} else renderer.setAnimationLoop(frame);
+} else renderer.setAnimationLoop(loop);
