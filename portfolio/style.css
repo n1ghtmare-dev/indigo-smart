@@ -1,0 +1,167 @@
+:root {
+  --bg: #040826;
+  --ink: #eef1ff;
+  --dim: rgba(225, 232, 255, 0.62);
+  --line: rgba(170, 190, 255, 0.18);
+  --glass: rgba(10, 16, 70, 0.42); /* плотнее: под стеклом яркие волны, текст должен читаться */
+  --grad: linear-gradient(100deg, #7ad7ff 0%, #8f9bff 45%, #e58bff 100%);
+  --sans: 'Manrope', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scrollbar-gutter: stable; } /* без сдвига вёрстки, когда после интро включается прокрутка */
+body {
+  margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+  font: 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: hidden;
+}
+body:not(.is-revealed) { overflow: hidden; }
+a { color: inherit; text-decoration: none; }
+
+/* Сцена с желешкой — на весь экран, позади контента. */
+canvas.scene { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; z-index: 0; }
+
+/* ---------- Загрузка: «спидометр» ---------- */
+/* Дугу, вспышку и осколки рисует fx.js на холсте .fx поверх всего. */
+canvas.fx { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 6; pointer-events: none; }
+.loader {
+  position: fixed; inset: 0; z-index: 5; display: grid; place-items: center;
+  background: #02030f; pointer-events: none;
+  transition: background .9s ease;
+}
+.gauge { display: grid; justify-items: center; gap: 10px; transition: transform .45s var(--ease), opacity .35s ease, filter .45s ease; }
+/* Пульс под числом — чистый CSS (transform/opacity), крутится в потоке
+   композитора и не замирает, даже если основной поток занят компиляцией
+   шейдеров: короткая пауза выглядит как «думает», а не как зависание. */
+.gauge { position: relative; }
+.gauge::before {
+  content: ''; position: absolute; left: 50%; top: 42%; z-index: -1;
+  width: clamp(150px, 30vmin, 290px); aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle, rgba(143, 155, 255, .32) 0%, rgba(122, 215, 255, .12) 45%, transparent 70%);
+  transform: translate(-50%, -50%) scale(.9); opacity: .5;
+  animation: gaugePulse 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+@keyframes gaugePulse { 50% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; } }
+.loader.is-burst .gauge::before { animation: none; opacity: 0; }
+.gauge__num {
+  font: 200 clamp(58px, 13vmin, 116px)/1 var(--sans); letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums; color: var(--ink);
+  text-shadow: 0 0 30px rgba(143, 155, 255, .55);
+}
+.gauge__num sup { font: 400 .22em/1 var(--mono); letter-spacing: 0; color: var(--dim); margin-left: .25em; vertical-align: .9em; }
+.gauge__label { font: 500 10.5px/1 var(--mono); letter-spacing: .34em; text-transform: uppercase; color: var(--dim); }
+.gauge__label.swap { animation: swap .5s var(--ease); }
+@keyframes swap { from { opacity: 0; transform: translateY(6px); filter: blur(4px); } }
+/* 100%: число «вдыхает» и растворяется во вспышке, затем гаснет фон. */
+.loader.is-burst .gauge { transform: scale(1.18); opacity: 0; filter: blur(10px); }
+.loader.is-clear { background: rgba(2, 3, 15, 0); }
+.loader.is-gone { visibility: hidden; }
+
+/* ---------- Появление контента: элементы собираются из искр ---------- */
+.top, main { position: relative; z-index: 2; }
+[data-reveal], [data-scroll] {
+  opacity: 0; filter: blur(12px); transform: translateY(16px) scale(.975);
+  transition: opacity .9s ease, filter 1s ease, transform 1.2s var(--ease), clip-path 1.2s var(--ease);
+}
+[data-reveal].in, [data-scroll].in { opacity: 1; filter: blur(0); transform: none; }
+/* Строки заголовка ещё и «прописываются» слева направо. */
+.hero__title .line { display: block; width: fit-content; }
+.hero__title .line[data-reveal] { clip-path: inset(-10% 100% -20% 0); }
+.hero__title .line[data-reveal].in { clip-path: inset(-10% -5% -20% 0); }
+/* По стеклу в момент появления проходит световой блик. */
+.glass { position: relative; overflow: hidden; }
+.glass::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .2) 50%, transparent 65%);
+  transform: translateX(-130%);
+}
+.glass.in::after, .in .glass::after { animation: sweep 1.4s var(--ease) .2s forwards; }
+@keyframes sweep { to { transform: translateX(130%); } }
+body.notrans *, body.notrans *::after { transition: none !important; animation: none !important; }
+
+/* ---------- Общие элементы ---------- */
+.glass {
+  background: var(--glass); border: 1px solid var(--line);
+  backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 20px 50px -30px rgba(10, 10, 60, .9);
+}
+.grad { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.kicker { font: 500 11px/1 var(--mono); letter-spacing: .32em; text-transform: uppercase; color: var(--dim); margin: 0 0 22px; }
+.pill {
+  display: inline-flex; align-items: center; padding: 10px 18px; border-radius: 999px;
+  background: rgba(255,255,255,.92); color: #0a0f35; font-weight: 700; font-size: 14px;
+  transition: transform .3s var(--ease), box-shadow .3s ease;
+}
+.pill:hover { transform: translateY(-2px); box-shadow: 0 10px 30px -8px rgba(150, 170, 255, .8); }
+.pill--big { padding: 16px 30px; font-size: 16px; }
+
+/* ---------- Шапка ---------- */
+.top {
+  display: flex; justify-content: space-between; align-items: center;
+  max-width: 1240px; margin: 0 auto; padding: 26px clamp(20px, 4vw, 48px);
+}
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -.01em; }
+.brand__dot { width: 12px; height: 12px; border-radius: 50%; background: var(--grad); box-shadow: 0 0 16px #8f9bff; }
+.top__nav { display: flex; align-items: center; gap: 26px; font-size: 14px; color: var(--dim); }
+.top__nav a:not(.pill):hover { color: var(--ink); }
+
+/* ---------- Первый экран ---------- */
+main { max-width: 1240px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 48px); }
+.hero { min-height: calc(100vh - 92px); min-height: calc(100dvh - 92px); display: flex; flex-direction: column; justify-content: center; padding: 2vh 0 5vh; }
+.hero__title { font-size: clamp(40px, 5.6vw, 80px); line-height: 1.02; letter-spacing: -.035em; font-weight: 800; margin: 0 0 22px; max-width: 15ch; }
+.hero__sub { font-size: clamp(16px, 1.3vw, 18px); color: var(--dim); max-width: 34ch; margin: 0 0 34px; }
+.ask {
+  display: flex; align-items: center; gap: 14px; width: min(460px, 100%);
+  padding: 14px 14px 14px 20px; border-radius: 999px; color: var(--dim);
+  transition: border-color .3s ease, transform .3s var(--ease);
+}
+.ask:hover { border-color: rgba(170,190,255,.45); transform: translateY(-2px); }
+.ask__spark { color: #9fc0ff; }
+.ask__text { flex: 1; font-size: 15px; }
+.ask__go { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg,#5b8cff,#a46bff); color: #fff; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: auto; padding-top: 6vh; }
+.tile { border-radius: 18px; padding: 20px 22px; display: grid; gap: 6px; font-size: 14px; color: var(--dim); }
+.tile b { color: var(--ink); font-size: 15px; }
+.tile__ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; margin-bottom: 6px; background: rgba(120,150,255,.16); color: #b9c8ff; }
+
+/* ---------- Работы ---------- */
+.work, .stack, .contact { padding: 12vh 0 0; }
+.cases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.case { border-radius: 22px; overflow: hidden; display: flex; flex-direction: column; transition: transform .4s var(--ease), border-color .3s ease; }
+.case:hover { transform: translateY(-6px); border-color: rgba(170,190,255,.45); }
+.case img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; opacity: .9; }
+.case__body { padding: 20px 22px 24px; }
+.case__tag { font: 500 10.5px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: #9fb4ff; }
+.case h2 { margin: 12px 0 6px; font-size: 22px; letter-spacing: -.02em; }
+.case p { margin: 0; color: var(--dim); font-size: 14.5px; }
+
+/* ---------- Стек ---------- */
+.chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.chips li { padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); font-size: 14px; background: rgba(120,140,255,.05); }
+
+/* ---------- Контакт ---------- */
+.contact { text-align: center; padding-bottom: 6vh; }
+.contact__title { font-size: clamp(34px, 4.6vw, 64px); line-height: 1.05; letter-spacing: -.03em; margin: 0 0 32px; }
+.foot { text-align: center; color: var(--dim); font: 12px var(--mono); letter-spacing: .1em; padding: 6vh 0 4vh; }
+
+/* ---------- Телефоны: желешка сверху, текст под ней ---------- */
+@media (max-width: 820px) {
+  .top__nav a:not(.pill) { display: none; }
+  .hero { justify-content: flex-end; min-height: calc(100svh - 80px); padding-top: 38svh; }
+  .tiles, .cases { grid-template-columns: 1fr; }
+  .tiles { padding-top: 6vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  [data-reveal], [data-scroll] { filter: none; transform: none; }
+}
+
+/* ---------- Уровни качества (html[data-q] ставят fx.js и jelly.js) ---------- */
+/* Размытие под стеклом пересчитывается каждый кадр поверх живой сцены — это
+   одна из самых дорогих вещей на слабых устройствах. */
+html[data-q="mid"] .glass { backdrop-filter: blur(10px) saturate(130%); -webkit-backdrop-filter: blur(10px) saturate(130%); }
+html[data-q="low"] .glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(10, 16, 70, .8); }
+/* Анимированный filter: blur на больших блоках тоже дорогой — на слабых только прозрачность и сдвиг. */
+html[data-q="low"] [data-reveal], html[data-q="low"] [data-scroll], html[data-q="low"] .gauge { filter: none !important; }
+html[data-q="low"] .gauge__num { text-shadow: none; }

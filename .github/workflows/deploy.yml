@@ -1,0 +1,187 @@
+name: Deploy
+
+# Один джоб на весь сайт: выкатываются только подпроекты, которые изменились
+# в пуше, по одному SSH-соединению (ControlMaster). Раньше каждый лендинг был
+# отдельным джобом с max-parallel: 1 — шесть раннеров подряд на любой коммит.
+#
+# Весь сайт indigosmart.ru отдаётся FastAPI-бэкендом (uvicorn:8000) через
+# catch-all в main.py: файл из docroot отдаётся как есть, для каталога — index.html.
+# nginx лишь проксирует всё на :8000. Бэкенд обязан работать, иначе сайт вернёт 502.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'landing/**'
+      - 'landing2/**'
+      - 'landing3/**'
+      - 'landing4/**'
+      - 'cosmograph/**'
+      - 'cosmo/**'
+      - 'portfolio/**'
+      - 'landing-root/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: 'Что выкатить: all или список через пробел (landing cosmo root ...)'
+        default: all
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  SITE_ROOT: /var/www/indigosmart/data/www/indigosmart.ru
+  # Все подпроекты, кроме корня. Каталог в репо = /<slug>/ на сайте.
+  SUBSITES: landing landing2 landing3 landing4 cosmograph cosmo portfolio
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Detect changed targets
+        id: targets
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ inputs.targets }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -e
+          all="$SUBSITES root"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            [ "$INPUT" = "all" ] && t="$all" || t="$INPUT"
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] \
+               || ! git fetch --no-tags --depth=1 origin "$BEFORE" 2>/dev/null; then
+            t="$all"   # первый пуш или force-push: истории для сравнения нет
+          else
+            changed=$(git diff --name-only "$BEFORE" "$AFTER")
+            if printf '%s\n' "$changed" | grep -q '^\.github/workflows/deploy\.yml$'; then
+              t="$all"
+            else
+              t=""
+              for d in $SUBSITES; do
+                printf '%s\n' "$changed" | grep -q "^$d/" && t="$t $d"
+              done
+              printf '%s\n' "$changed" | grep -q '^landing-root/' && t="$t root"
+            fi
+          fi
+          t=$(echo $t)
+          echo "Targets: ${t:-<none>}"
+          echo "list=$t" >> "$GITHUB_OUTPUT"
+
+      - name: Setup SSH
+        if: steps.targets.outputs.list != ''
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -e
+          missing=()
+          [ -z "$SSH_HOST" ] && missing+=("SSH_HOST")
+          [ -z "$SSH_USER" ] && missing+=("SSH_USER")
+          [ -z "$SSH_PORT" ] && missing+=("SSH_PORT")
+          [ -z "$SSH_PRIVATE_KEY" ] && missing+=("SSH_PRIVATE_KEY")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "ERROR: missing GitHub Secrets: ${missing[*]}"
+            exit 1
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # Алиас "site": одно мастер-соединение на все rsync/ssh вызовы.
+          cat > ~/.ssh/config <<EOF
+          Host site
+            HostName $SSH_HOST
+            User $SSH_USER
+            Port $SSH_PORT
+            IdentityFile ~/.ssh/deploy_key
+            StrictHostKeyChecking no
+            UserKnownHostsFile /dev/null
+            LogLevel ERROR
+            ConnectTimeout 20
+            ServerAliveInterval 15
+            ControlMaster auto
+            ControlPath ~/.ssh/cm-%C
+            ControlPersist 10m
+          EOF
+          chmod 600 ~/.ssh/config
+          ssh site true
+
+      - name: Deploy
+        if: steps.targets.outputs.list != ''
+        env:
+          TARGETS: ${{ steps.targets.outputs.list }}
+        run: |
+          set -e
+          # -c: сравнение по контрольной сумме — checkout даёт всем файлам свежий
+          # mtime, без -c rsync переливал бы весь каталог каждый раз.
+          RSYNC="rsync -rlDzc --no-perms --no-owner --no-group --exclude=.git/ --exclude=.playwright-mcp/ --exclude=claude.md --exclude=CLAUDE.md"
+
+          subs=""
+          for t in $TARGETS; do [ "$t" != root ] && subs="$subs $SITE_ROOT/$t"; done
+          [ -n "$subs" ] && ssh site "mkdir -p $subs"
+
+          for t in $TARGETS; do
+            [ "$t" = root ] && continue
+            echo "::group::$t -> /$t/"
+            $RSYNC --delete "$t/" "site:$SITE_ROOT/$t/"
+            echo "::endgroup::"
+          done
+
+          # Хаб в корне docroot — последним и без --delete, чтобы не снести
+          # подпроекты, React-статику и бэкап рядом.
+          if printf ' %s ' "$TARGETS" | grep -q ' root '; then
+            echo "::group::root -> /"
+            $RSYNC landing-root/ "site:$SITE_ROOT/"
+            echo "::endgroup::"
+          fi
+
+      - name: Smoke test
+        if: steps.targets.outputs.list != ''
+        env:
+          TARGETS: ${{ steps.targets.outputs.list }}
+        run: |
+          base="https://indigosmart.ru"
+          fail=0
+          bad() { echo "FAILED: $*"; fail=1; }
+
+          # Заголовок страницы берём из репо — тест не надо править при смене текстов.
+          check_page() {
+            local slug=$1 title
+            title=$(grep -o '<title>[^<]*' "$slug/index.html" | head -1 | sed 's/<title>//')
+            body=$(curl -sfL -m 15 "$base/$slug/") || { bad "$base/$slug/ недоступен (бэкенд лежит?)"; return; }
+            printf '%s' "$body" | grep -qF "$title" || { bad "$base/$slug/ отдал не ту страницу"; return; }
+            echo "OK: $base/$slug/"
+          }
+
+          for t in $TARGETS; do
+            case $t in
+              root)
+                code=$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$base/")
+                [ "$code" = "401" ] || bad "корень отдал $code вместо 401 — панель должна быть закрыта кодом"
+                curl -s -m 15 -H 'Accept: text/html' "$base/" | grep -q 'name="code"' || bad "на корне нет формы входа по коду"
+                curl -sf -m 15 -o /dev/null "$base/thumbs/cosmograph.webp" || bad "файлы хаба не доехали"
+                # Несуществующий путь обязан отдавать 404, а не index.html панели.
+                missing=$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$base/zzz-should-not-exist")
+                [ "$missing" = "404" ] || bad "несуществующий путь отдал $missing вместо 404"
+                [ $fail = 0 ] && echo "OK: корень"
+                ;;
+              cosmo)
+                check_page cosmo
+                # Имена фингерпринтованных ассетов берём из index.html, а не хардкодим.
+                for f in $(grep -oE '[a-z]+\.[0-9a-f]{7}\.(js|css)' cosmo/index.html | sort -u) engine.zip; do
+                  curl -sf -m 20 -o /dev/null "$base/cosmo/$f" || bad "$base/cosmo/$f недоступен"
+                done
+                ;;
+              *)
+                check_page "$t"
+                ;;
+            esac
+          done
+          exit $fail
