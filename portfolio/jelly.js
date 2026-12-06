@@ -70,9 +70,11 @@ const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(envScene, 0.02).texture;
 }
 
-// ---------- Фон: глубокий синий с шёлковыми лентами ----------
-// Полупрозрачные ленты с переливающимися краями медленно текут, как на
-// референсе. Фон — часть сцены (а не CSS), чтобы стекло желешки его преломляло.
+// ---------- Фон: глубокий синий со стеклянными волнами ----------
+// Как на референсе: толстые гладкие стеклянные полосы-волны с объёмом —
+// у каждой посчитана нормаль, есть блик, яркий френелевский край с
+// переливом и тёмная глубина; дальние волны размыты («глубина резкости»).
+// Фон — часть сцены (а не CSS), чтобы стекло желешки его преломляло.
 const bg = new THREE.Mesh(
   new THREE.PlaneGeometry(2, 2),
   new THREE.ShaderMaterial({
@@ -81,58 +83,80 @@ const bg = new THREE.Mesh(
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.9999, 1.0); }`,
     fragmentShader: `
       varying vec2 vUv; uniform float uTime, uAspect, uWide;
-      vec3 lin(vec3 c){ return pow(max(c, 0.0), vec3(2.2)); }
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       vec3 irid(float h){ return 0.5 + 0.5 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67))); }
 
-      // Лента шёлка: широкая полоса вокруг волнистой оси, освещённая с одной
-      // стороны (верхний край светится и переливается, нижний — в тени).
-      vec3 ribbon(vec2 p, float ang, float off, float wid, float ph, float t, float amp){
+      // Стеклянная волна. rgb — цвет, a — покрытие.
+      vec4 wave(vec2 p, float ang, float off, float wid, float ph, float t, float soft, vec3 L){
         float c = cos(ang), s = sin(ang);
         vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-        float axis = off + 0.14 * sin(q.x * 1.5 + t * 1.0 + ph) + 0.05 * sin(q.x * 3.1 - t * 0.7 + ph * 2.0);
-        float w = wid * (0.7 + 0.4 * sin(q.x * 1.2 + ph + t * 0.5));
-        float u = (q.y - axis) / w;                         // -1 низ .. 1 верх
-        float fill = smoothstep(1.05, 0.55, abs(u));
-        float lit = pow(clamp(0.5 + 0.5 * u, 0.0, 1.0), 1.6);
-        float rimTop = exp(-pow((u - 0.9) * 4.5, 2.0));
-        float rimBot = exp(-pow((u + 0.95) * 7.0, 2.0)) * 0.35;
-        float fold = pow(0.5 + 0.5 * sin(u * 3.2 + q.x * 1.8 + t * 0.6 + ph), 6.0) * fill;
-        vec3 tint = irid(q.x * 0.16 + u * 0.25 + t * 0.1 + ph);
-        vec3 deep = vec3(0.16, 0.32, 1.0);
-        vec3 body = fill * (0.18 + 0.62 * lit) * mix(deep, tint, 0.3) + fold * mix(deep, tint, 0.55) * 0.22;
-        vec3 edge = (rimTop + rimBot) * mix(vec3(0.75, 0.88, 1.0), tint, 0.55);
-        return amp * (body * 0.55 + edge * 0.75);
+        float k1 = q.x * 1.25 + t * 0.45 + ph;
+        float axis = off + 0.2 * sin(k1) + 0.06 * sin(q.x * 2.7 - t * 0.35 + ph * 1.7);
+        float slope = 0.25 * cos(k1) + 0.16 * cos(q.x * 2.7 - t * 0.35 + ph * 1.7);
+        float twist = 1.2 * sin(q.x * 0.85 + t * 0.3 + ph * 0.7);
+        float w = wid * (0.75 + 0.25 * sin(q.x * 1.05 + ph + t * 0.25));
+        w *= 0.55 + 0.45 * abs(cos(twist));                 // поворот ленты сужает её
+        float u = (q.y - axis) / max(w, 1e-3);
+        float au = abs(u);
+        float cover = smoothstep(1.0, 1.0 - soft, au);
+        if (cover <= 0.0) return vec4(0.0);
+
+        // Нормаль скруглённого сечения, повёрнутая «скруткой» и наклоном оси.
+        float nz0 = sqrt(max(0.0, 1.0 - u * u));
+        float ct = cos(twist), st = sin(twist) * 0.6;
+        vec3 nl = vec3(0.0, u * ct - nz0 * st, abs(u * st + nz0 * ct));
+        nl.x = -slope * nl.y;
+        nl = normalize(nl);
+        vec3 n = vec3(c * nl.x + s * nl.y, -s * nl.x + c * nl.y, nl.z);
+
+        float diff = max(dot(n, L), 0.0);
+        float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 40.0);
+        float fres = pow(1.0 - n.z, 2.2);
+        vec3 tint = irid(n.x * 0.4 + n.y * 0.3 + q.x * 0.1 + t * 0.06 + ph);
+        vec3 deep = vec3(0.07, 0.2, 1.0);
+        vec3 col = deep * (0.22 + 1.05 * diff)
+                 + fres * mix(vec3(0.45, 0.78, 1.0), tint, 0.55) * 1.25
+                 + spec * vec3(1.0) * 1.4
+                 + tint * 0.05;
+        return vec4(col, cover * (0.8 + 0.2 * fres));
       }
 
       void main(){
         vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
         float t = uTime * 0.16;
-        vec3 col = mix(lin(vec3(0.012, 0.025, 0.13)), lin(vec3(0.06, 0.13, 0.58)),
-                       smoothstep(-0.7, 0.9, p.y * 0.6 + p.x * 0.55));
-        vec2 lp = p - vec2(0.42 * uWide, 0.06);
-        col += lin(vec3(0.2, 0.35, 1.0)) * 0.45 * exp(-dot(lp, lp) * 3.2);      // свет за желешкой
+        vec3 L = normalize(vec3(-0.45, 0.65, 0.62));
 
-        vec3 r = vec3(0.0);
-        r += ribbon(p, -0.22, -0.40, 0.17, 0.0, t, 1.0);   // широкая снизу, под плашками
-        r += ribbon(p,  0.95,  0.62, 0.15, 2.1, t, 0.9);   // справа сверху
-        r += ribbon(p,  0.40,  0.30, 0.09, 4.2, t, 0.55);  // за желешкой
-        r += ribbon(p, -0.95,  0.78, 0.07, 5.7, t, 0.3);   // слева сверху, еле видна
-        col += r * 0.62;                                   // ленты — сразу в линейном цвете
+        // Основа: насыщенный синий, к левому краю и низу — глубже.
+        vec3 col = mix(vec3(0.003, 0.006, 0.05), vec3(0.02, 0.05, 0.34),
+                       smoothstep(-0.8, 0.8, p.y * 0.55 + p.x * 0.6));
+        vec2 lp = p - vec2(0.42 * uWide, 0.06);
+        col += vec3(0.03, 0.06, 0.36) * exp(-dot(lp, lp) * 3.5);  // свет за желешкой
+
+        // Сзади — размытые волны, спереди — чёткие (рисуем от дальних к ближним).
+        // Там, где текст, волны почти гаснут — как на референсе:
+        // на широких экранах текст слева, на телефоне — в нижней половине.
+        float keep = mix(mix(0.12, 1.0, smoothstep(-0.02, 0.28, p.y)),
+                         mix(0.12, 1.0, smoothstep(-0.25, 0.3, p.x)), uWide);
+        vec4 w;
+        w = wave(p, -0.55, 0.62, 0.12, 3.0, t, 0.6, L);  col = mix(col, w.rgb * 0.6, w.a * 0.35 * keep);
+        w = wave(p,  0.45, 0.10, 0.10, 5.1, t, 0.5, L);  col = mix(col, w.rgb * 0.7, w.a * 0.45 * keep);
+        w = wave(p,  0.30, 0.02, 0.15, 2.6, t, 0.12, L); col = mix(col, w.rgb * 0.85, w.a * 0.85 * keep); // за желешкой
+        w = wave(p,  0.85, 0.66, 0.30, 1.0, t, 0.05, L); col = mix(col, w.rgb, w.a * keep);               // большая сверху справа
+        w = wave(p, -0.18,-0.43, 0.30, 0.0, t, 0.05, L); col = mix(col, w.rgb, w.a * keep);               // большая снизу
 
         // Боке: редкие мягкие огоньки.
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 7; i++) {
           float fi = float(i);
           vec2 c = vec2(hash(vec2(fi, 1.7)) - 0.5, hash(vec2(fi, 9.1)) - 0.5) * vec2(uAspect, 1.0);
           c += 0.03 * vec2(sin(t * 1.3 + fi), cos(t * 1.1 + fi * 2.0));
-          float sz = 0.008 + 0.022 * hash(vec2(fi, 4.4));
-          float b = smoothstep(sz, sz * 0.4, length(p - c));
-          col += lin(vec3(0.55, 0.75, 1.0)) * 0.22 * b;
+          float sz = 0.008 + 0.02 * hash(vec2(fi, 4.4));
+          col += vec3(0.25, 0.4, 0.9) * 0.18 * smoothstep(sz, sz * 0.3, length(p - c));
         }
 
-        // Слева, под текстом, чуть темнее — для читаемости (только на широких).
-        col *= mix(1.0, mix(0.55, 1.0, smoothstep(-0.95, 0.1, p.x / max(uAspect * 0.5, 0.5))), uWide);
-        col *= 1.0 - 0.35 * dot(p, p);                     // виньетка
+        // Под текстом чуть темнее — для читаемости.
+        col *= mix(mix(0.6, 1.0, smoothstep(-0.5, 0.15, p.y)),
+                   mix(0.5, 1.0, smoothstep(-0.95, 0.1, p.x / max(uAspect * 0.5, 0.5))), uWide);
+        col *= 1.0 - 0.3 * dot(p, p);                      // виньетка
         col += (hash(vUv * 1024.0 + uTime) - 0.5) / 255.0; // зерно против полос
         gl_FragColor = vec4(col, 1.0);
       }`,
@@ -192,7 +216,7 @@ const bodyMat = new THREE.MeshPhysicalMaterial({
   ior: 1.38,
   iridescence: 1,
   iridescenceIOR: 1.55,
-  iridescenceThicknessRange: [180, 900],
+  iridescenceThicknessRange: [100, 1200],
   clearcoat: 1,
   clearcoatRoughness: 0.12,
   attenuationColor: new THREE.Color(0x9ab6ff),
@@ -221,7 +245,7 @@ const sheenMat = new THREE.ShaderMaterial({
       float h = atan(vP.y, vP.x) / 6.2831 + vP.z * 0.3 + uTime * 0.05;
       vec3 c = 0.5 + 0.5 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67)));   // радуга
       c = mix(c, vec3(1.0, 0.45, 0.9), 0.25);
-      float a = pow(f, 2.0) * 1.15 + 0.05 * smoothstep(0.2, -1.0, vP.y);
+      float a = pow(f, 2.0) * 1.45 + 0.05 * smoothstep(0.2, -1.0, vP.y);
       gl_FragColor = vec4(c * a * uGlow, 1.0);
     }`,
 });
@@ -230,62 +254,115 @@ sheen.scale.setScalar(1.004);
 jelly.add(sheen);
 
 const wobbleAmp = calm ? 0.3 : 1;
-// Форма: мягкая звёздочка с пятью лучами + желейное колыхание.
-function radius(x, y, z, t) {
-  const a = Math.atan2(y, x);
-  const w = x * x + y * y;
-  const arm = Math.pow(0.5 + 0.5 * Math.cos(5 * (a - Math.PI / 2)), 2);
-  return 1 + 0.3 * arm * w
-    + wobbleAmp * (0.035 * Math.sin(3.1 * x + t * 1.9) * Math.sin(2.7 * y + t * 1.4)
-                 + 0.025 * Math.sin(4 * z + 2.3 * x + t * 2.3));
+// Форма: круглое тело с мягкими колючками. Оси колючек — равномерно по сфере
+// (спираль Фибоначчи); спереди, где глаза, колючки сходят на нет.
+const SPIKES = [];
+{
+  const N = 16;
+  for (let i = 0; i < N; i++) {
+    const y = 1 - (i + 0.5) / N * 2, r = Math.sqrt(1 - y * y), phi = i * 2.399963;
+    const x = Math.cos(phi) * r, z = Math.sin(phi) * r;
+    const front = THREE.MathUtils.smoothstep(z, 0.45, 0.85) * (1 - THREE.MathUtils.smoothstep(Math.abs(y), 0.35, 0.7));
+    SPIKES.push({ x, y, z, amp: 0.34 * (1 - front), ph: i * 1.7 });
+  }
 }
-const DEPTH = 0.72; // сплюснута спереди назад, как плюшевая звёздочка
+// Мягкий конус: широкое основание + скруглённый кончик.
+function spikeShape(x, y, z) {
+  let best = 0, bestI = 0;
+  for (let i = 0; i < SPIKES.length; i++) {
+    const s = SPIKES[i];
+    const c = x * s.x + y * s.y + z * s.z;
+    if (c <= 0) continue;
+    const c2 = c * c, c4 = c2 * c2, c8 = c4 * c4, c12 = c8 * c4;
+    const v = s.amp * (0.55 * c12 + 0.45 * c12 * c12 * c12 * c4); // основание c^12 + мягкий кончик c^40
+    if (v > best) { best = v; bestI = i; }
+  }
+  return [best, bestI];
+}
+function radius(x, y, z, t, bump, spikeI) {
+  if (bump === undefined) [bump, spikeI] = spikeShape(x, y, z);
+  const pulse = 1 + 0.16 * Math.sin(t * 1.8 + SPIKES[spikeI].ph) * wobbleAmp; // колючки «дышат» вразнобой
+  return 1 + bump * pulse
+    + wobbleAmp * (0.028 * Math.sin(3.1 * x + t * 1.9) * Math.sin(2.7 * y + t * 1.4)
+                 + 0.02 * Math.sin(4 * z + 2.3 * x + t * 2.3));
+}
+const DEPTH = 0.9; // почти шар, чуть сплюснут спереди назад
+// Колючки неподвижны относительно тела — считаем один раз на вершину.
+const vBump = new Float32Array(dirs.length / 3);
+const vSpike = new Uint8Array(dirs.length / 3);
+for (let i = 0, j = 0; i < dirs.length; i += 3, j++) {
+  const [b, k] = spikeShape(dirs[i], dirs[i + 1], dirs[i + 2]);
+  vBump[j] = b; vSpike[j] = k;
+}
 
-// Глаза: тёмные глянцевые, с голубой радужкой снизу и двумя бликами.
-// Стоят чуть перед поверхностью, чтобы стекло их не искажало.
-const irisTex = (() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
+// Глаза — стеклянные шарики, как на референсе: тёмно-синий центр, светлый
+// голубой серп сверху, радужный ободок снизу слева, тонкое светлое кольцо
+// и два блика справа сверху. Купол с нарисованной текстурой + объёмные блики.
+const eyeTex = (() => {
+  const S = 256, c = document.createElement('canvas');
+  c.width = c.height = S;
   const g = c.getContext('2d');
-  const gr = g.createRadialGradient(64, 92, 4, 64, 80, 64);
-  gr.addColorStop(0, 'rgba(120,200,255,1)');
-  gr.addColorStop(0.45, 'rgba(60,110,255,0.75)');
-  gr.addColorStop(1, 'rgba(20,30,120,0)');
-  g.fillStyle = gr;
-  g.fillRect(0, 0, 128, 128);
+  const R = S / 2 - 4;
+  g.save();
+  g.beginPath(); g.arc(S / 2, S / 2, R, 0, Math.PI * 2); g.clip();
+  // Глубина: тёмный центр, к низу — насыщенный синий.
+  let gr = g.createRadialGradient(S * 0.46, S * 0.44, 4, S / 2, S / 2, R);
+  gr.addColorStop(0, '#050838'); gr.addColorStop(0.55, '#0a1670'); gr.addColorStop(1, '#1838d8');
+  g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  gr = g.createRadialGradient(S * 0.5, S * 0.78, 6, S * 0.5, S * 0.7, R * 0.9);
+  gr.addColorStop(0, 'rgba(70,150,255,0.95)'); gr.addColorStop(1, 'rgba(40,90,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  // Светлый серп сверху слева.
+  g.lineCap = 'round';
+  g.strokeStyle = 'rgba(150,215,255,0.55)'; g.lineWidth = 16;
+  g.filter = 'blur(3px)';
+  g.beginPath(); g.arc(S / 2, S / 2, R * 0.8, Math.PI * 1.05, Math.PI * 1.55); g.stroke();
+  // Радужный ободок снизу слева.
+  const rim = [[255, 120, 210], [255, 220, 120], [120, 230, 255], [150, 130, 255]];
+  for (let i = 0; i < rim.length; i++) {
+    const a0 = Math.PI * (0.45 + i * 0.16), a1 = a0 + Math.PI * 0.2;
+    g.strokeStyle = `rgba(${rim[i]},0.8)`; g.lineWidth = 12;
+    g.beginPath(); g.arc(S / 2, S / 2, R * 0.9, a0, a1); g.stroke();
+  }
+  g.filter = 'none';
+  g.restore();
+  // Тонкое светлое кольцо.
+  g.strokeStyle = 'rgba(175,205,255,0.85)'; g.lineWidth = 5;
+  g.beginPath(); g.arc(S / 2, S / 2, R - 1, 0, Math.PI * 2); g.stroke();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 })();
-const eyeGeo = new THREE.SphereGeometry(0.17, 40, 28);
-// Без отражений: глаз остаётся тёмным и «мультяшно» глянцевым за счёт бликов.
-const eyeMat = new THREE.MeshBasicMaterial({
-  color: 0x050822,
-  transparent: true, // прозрачные объекты не попадают в буфер преломления — стекло не «двоит» глаза
-});
-const irisMat = new THREE.MeshBasicMaterial({ map: irisTex, transparent: true, depthWrite: false });
-const glintMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(1.5), transparent: true });
-const EYE_DEPTH = 0.17 * 0.42; // передняя точка сплюснутого шара
+const EYE_R = 0.22;
+// Купол: передняя полусфера, текстура проецируется спереди.
+const eyeGeo = (() => {
+  const geo = new THREE.SphereGeometry(EYE_R, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2);
+  geo.rotateX(Math.PI / 2);
+  const pos = geo.getAttribute('position'), uv = geo.getAttribute('uv');
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / (2 * EYE_R) + 0.5, pos.getY(i) / (2 * EYE_R) + 0.5);
+  return geo;
+})();
+// transparent: прозрачные объекты не попадают в буфер преломления — стекло не «двоит» глаза.
+const eyeMat = new THREE.MeshBasicMaterial({ map: eyeTex, transparent: true });
+const glintMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(1.6), transparent: true });
+const EYE_DEPTH = EYE_R * 0.5; // передняя точка сплюснутого купола
 const eyes = [-1, 1].map((side) => {
   const g = new THREE.Group();
   const ball = new THREE.Mesh(eyeGeo, eyeMat);
-  ball.scale.set(0.8, 1.12, 0.42);
-  const iris = new THREE.Mesh(new THREE.CircleGeometry(0.12, 32), irisMat);
-  iris.scale.set(0.95, 1.25, 1);
-  iris.position.set(0, -0.02, EYE_DEPTH + 0.002);
-  const big = new THREE.Mesh(new THREE.SphereGeometry(0.042, 16, 12), glintMat);
-  big.position.set(-0.04 * side, 0.075, EYE_DEPTH + 0.01);
-  big.scale.z = 0.4;
-  const small = new THREE.Mesh(new THREE.SphereGeometry(0.019, 12, 8), glintMat);
-  small.position.set(0.035 * side, -0.035, EYE_DEPTH + 0.01);
+  ball.scale.z = 0.5;
+  const big = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), glintMat);
+  big.position.set(0.06, 0.07, EYE_DEPTH * 0.85);
+  big.scale.set(0.75, 1.15, 0.4);
+  const small = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 8), glintMat);
+  small.position.set(0.075, 0.0, EYE_DEPTH * 0.9);
   small.scale.z = 0.4;
-  ball.renderOrder = 1; iris.renderOrder = 2; big.renderOrder = small.renderOrder = 3;
-  g.add(ball, iris, big, small);
+  ball.renderOrder = 1; big.renderOrder = small.renderOrder = 3;
+  g.add(ball, big, small);
   g.userData.side = side;
   jelly.add(g);
   return g;
 });
-const EYE_X = 0.3, EYE_Y = 0.1;
+const EYE_X = 0.36, EYE_Y = 0.12;
 
 // ---------- Постобработка: мягкое свечение ----------
 const composer = new EffectComposer(renderer);
@@ -389,9 +466,9 @@ function frame() {
 
   // Деформация тела.
   const pos = posAttr.array;
-  for (let i = 0; i < pos.length; i += 3) {
+  for (let i = 0, j = 0; i < pos.length; i += 3, j++) {
     const x = dirs[i], y = dirs[i + 1], z = dirs[i + 2];
-    const r = radius(x, y, z, now);
+    const r = radius(x, y, z, now, vBump[j], vSpike[j]);
     pos[i] = x * r;
     pos[i + 1] = y * r;
     pos[i + 2] = z * r * DEPTH;
