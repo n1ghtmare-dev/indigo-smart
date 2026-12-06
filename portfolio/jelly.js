@@ -26,7 +26,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const TIERS = [
   { dpr: 1,   detail: 16, bloom: false, glass: false, bgScale: 0.3,  bgEvery: 3, fps: 30 },
   { dpr: 1.5, detail: 28, bloom: true,  glass: true,  bgScale: 0.42, bgEvery: 1, fps: 0, bloomScale: 0.5 },
-  { dpr: 2,   detail: 38, bloom: true,  glass: true,  bgScale: 0.6,  bgEvery: 1, fps: 0, bloomScale: 1 },
+  { dpr: 2,   detail: 38, bloom: true,  glass: true,  bgScale: 0.75,  bgEvery: 1, fps: 0, bloomScale: 1 },
 ];
 let tier = window.__QUALITY?.tier ?? 2;
 
@@ -97,11 +97,13 @@ function buildEnv() {
   pmrem.dispose();
 }
 
-// ---------- Фон: глубокий синий со стеклянными волнами ----------
-// Как на референсе: толстые гладкие стеклянные полосы-волны с объёмом —
-// у каждой посчитана нормаль, есть блик, яркий френелевский край с
-// переливом и тёмная глубина; дальние волны размыты («глубина резкости»).
-// Фон — часть сцены (а не CSS), чтобы стекло желешки его преломляло.
+// ---------- Фон: насыщенный синий с каплями жидкого стекла ----------
+// Как на референсе: не тонкие ленты, а толстые залитые формы — внутри
+// светятся пастельным переливом (голубой → лаванда → розовый), край
+// скруглён объёмом (нормаль из поля расстояния), по краю яркий кант,
+// блик и тонкие внутренние линии, как в толстом стекле. Слева — темно,
+// там текст; внизу слева только мягкое размытое свечение.
+// Фон — часть сцены (через текстуру), чтобы стекло желешки его преломляло.
 const bg = new THREE.Mesh(
   new THREE.PlaneGeometry(2, 2),
   new THREE.ShaderMaterial({
@@ -113,80 +115,88 @@ const bg = new THREE.Mesh(
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       vec3 irid(float h){ return 0.5 + 0.5 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67))); }
 
-      // Стеклянная волна. rgb — цвет, a — покрытие.
-      vec4 wave(vec2 p, float ang, float off, float wid, float ph, float t, float soft, vec3 L){
-        float c = cos(ang), s = sin(ang);
-        vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-        float k1 = q.x * 1.25 + t * 0.45 + ph;
-        float axis = off + 0.2 * sin(k1) + 0.06 * sin(q.x * 2.7 - t * 0.35 + ph * 1.7);
-        float slope = 0.25 * cos(k1) + 0.16 * cos(q.x * 2.7 - t * 0.35 + ph * 1.7);
-        float twist = 1.2 * sin(q.x * 0.85 + t * 0.3 + ph * 0.7);
-        float w = wid * (0.75 + 0.25 * sin(q.x * 1.05 + ph + t * 0.25));
-        w *= 0.55 + 0.45 * abs(cos(twist));                 // поворот ленты сужает её
-        float u = (q.y - axis) / max(w, 1e-3);
-        float au = abs(u);
-        float cover = smoothstep(1.0, 1.0 - soft, au);
-        if (cover <= 0.0) return vec4(0.0);
+      // Поля расстояний (>0 — внутри формы). k — номер формы.
+      float field(int k, vec2 p, float t){
+        if (k == 0) {        // большая капля сверху справа: всё выше изогнутой кромки
+          float edge = 0.4 - 0.55 * p.x + 0.1 * sin(p.x * 3.0 + t * 0.55) + 0.04 * sin(p.x * 6.5 - t * 0.4);
+          return p.y - edge;
+        } else if (k == 1) { // волна у нижнего края
+          float edge = -0.3 + 0.12 * sin(p.x * 2.3 + 1.1 + t * 0.5) + 0.05 * sin(p.x * 5.1 - t * 0.35) + 0.1 * p.x;
+          return edge - p.y;
+        }
+        // тонкая стеклянная трубка между ними
+        float c = -0.16 + 0.15 * sin(p.x * 2.6 - 0.7 + t * 0.45) + 0.04 * sin(p.x * 6.3 + t * 0.3);
+        return 0.038 * (0.8 + 0.3 * sin(p.x * 1.7 + t * 0.4)) - abs(p.y - c);
+      }
 
-        // Нормаль скруглённого сечения, повёрнутая «скруткой» и наклоном оси.
-        float nz0 = sqrt(max(0.0, 1.0 - u * u));
-        float ct = cos(twist), st = sin(twist) * 0.6;
-        vec3 nl = vec3(0.0, u * ct - nz0 * st, abs(u * st + nz0 * ct) + 1e-3); // не даём нормали стать нулевой
-        nl.x = -slope * nl.y;
-        nl = normalize(nl);
-        vec3 n = vec3(c * nl.x + s * nl.y, -s * nl.x + c * nl.y, nl.z);
+      // Капля стекла: цвет и покрытие.
+      vec4 glass(int k, vec2 p, float t, float W, vec3 L, float focus){
+        float e = 0.0025;
+        float d0 = field(k, p, t);
+        if (d0 < -0.01) return vec4(0.0);
+        vec2 g = vec2(field(k, p + vec2(e, 0.0), t) - field(k, p - vec2(e, 0.0), t),
+                      field(k, p + vec2(0.0, e), t) - field(k, p - vec2(0.0, e), t)) / (2.0 * e);
+        float gl = max(length(g), 1e-3);
+        float d = d0 / gl;                                   // настоящее расстояние до кромки
+        vec2 dir = g / gl;                                   // внутрь формы
+        // Скруглённый край: высота растёт от кромки и выходит на плато.
+        float u = clamp(d / W, 0.0, 1.0);
+        float slope = (1.0 - u) / sqrt(max(1.0 - (1.0 - u) * (1.0 - u), 1e-3));
+        vec3 n = normalize(vec3(-dir * min(slope, 6.0) * 0.55, 1.0));
 
         float diff = max(dot(n, L), 0.0);
-        float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 40.0);
-        float fres = pow(clamp(1.0 - n.z, 0.0, 1.0), 2.2); // clamp: иначе на GPU pow(<0) = NaN и кадр чернеет
-        vec3 tint = irid(n.x * 0.4 + n.y * 0.3 + q.x * 0.1 + t * 0.06 + ph);
-        vec3 deep = vec3(0.07, 0.2, 1.0);
-        vec3 col = deep * (0.22 + 1.05 * diff)
-                 + fres * mix(vec3(0.45, 0.78, 1.0), tint, 0.55) * 1.25
-                 + spec * vec3(1.0) * 1.4
-                 + tint * 0.05;
-        return vec4(col, cover * (0.8 + 0.2 * fres));
+        float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), mix(14.0, 60.0, focus));
+        float fres = pow(clamp(1.0 - n.z, 0.0, 1.0), 1.6);
+        // Внутренний перелив: пастельный градиент, медленно перетекает.
+        vec3 tint = irid(p.x * 0.35 + p.y * 0.45 + d * 1.5 + t * 0.07 + float(k) * 0.9);
+        vec3 fill = mix(vec3(0.24, 0.36, 1.0), tint, 0.5) * (0.52 + 0.45 * diff);
+        fill += tint * 0.45 * exp(-d / 0.05);                // светящаяся «толща» вдоль края
+        fill *= 0.85 + 0.3 * smoothstep(0.35, 0.0, d);       // глубже от края — чуть темнее
+        float lines = pow(0.5 + 0.5 * sin(d * 70.0 - t * 1.5), 18.0) * (1.0 - u) * 0.35; // линии у края
+        vec3 col = fill
+                 + fres * mix(vec3(0.7, 0.9, 1.0), tint, 0.5) * 1.5
+                 + spec * vec3(1.0) * 1.3 * focus
+                 + lines * mix(vec3(0.8, 0.9, 1.0), tint, 0.5);
+        float cover = smoothstep(0.0, mix(0.03, 0.004, focus), d) * 0.93;
+        return vec4(col, cover);
       }
 
       void main(){
         vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
         float t = uTime * 0.16;
-        vec3 L = normalize(vec3(-0.45, 0.65, 0.62));
+        vec3 L = normalize(vec3(-0.4, 0.7, 0.6));
 
-        // Основа: насыщенный синий, к левому краю и низу — глубже.
-        vec3 col = mix(vec3(0.003, 0.006, 0.05), vec3(0.02, 0.05, 0.34),
-                       smoothstep(-0.8, 0.8, p.y * 0.55 + p.x * 0.6));
-        vec2 lp = p - vec2(0.42 * uWide, 0.06);
-        col += vec3(0.03, 0.06, 0.36) * exp(-dot(lp, lp) * 3.5);  // свет за желешкой
+        // Основа: насыщенный королевский синий, к левому краю и низу — глубже.
+        float lightF = smoothstep(-0.9, 0.7, p.x * 0.7 + p.y * 0.35);
+        vec3 col = mix(vec3(0.004, 0.009, 0.1), vec3(0.03, 0.07, 0.62), lightF);
 
-        // Сзади — размытые волны, спереди — чёткие (рисуем от дальних к ближним).
-        // Там, где текст, волны почти гаснут — как на референсе:
-        // на широких экранах текст слева, на телефоне — в нижней половине.
-        float keep = mix(mix(0.12, 1.0, smoothstep(-0.02, 0.28, p.y)),
-                         mix(0.12, 1.0, smoothstep(-0.25, 0.3, p.x)), uWide);
-        vec4 w;
-        if (uLite < 0.5) { // дальние размытые волны — только не на слабых
-          w = wave(p, -0.55, 0.62, 0.12, 3.0, t, 0.6, L);  col = mix(col, w.rgb * 0.6, w.a * 0.35 * keep);
-          w = wave(p,  0.45, 0.10, 0.10, 5.1, t, 0.5, L);  col = mix(col, w.rgb * 0.7, w.a * 0.45 * keep);
-        }
-        w = wave(p,  0.30, 0.02, 0.15, 2.6, t, 0.12, L); col = mix(col, w.rgb * 0.85, w.a * 0.85 * keep); // за желешкой
-        w = wave(p,  0.85, 0.66, 0.30, 1.0, t, 0.05, L); col = mix(col, w.rgb, w.a * keep);               // большая сверху справа
-        w = wave(p, -0.18,-0.43, 0.30, 0.0, t, 0.05, L); col = mix(col, w.rgb, w.a * keep);               // большая снизу
+        // Мягкое размытое свечение внизу слева (как на референсе под кнопкой).
+        float gx = p.x + 0.45 * uAspect;
+        float glowLine = exp(-pow((p.y - (-0.5 + 0.55 * gx * gx)) / 0.035, 2.0));
+        col += vec3(0.25, 0.3, 1.0) * 0.55 * glowLine * smoothstep(-0.9, -0.55, p.x / max(uAspect * 0.5, 0.5)) * (1.0 - smoothstep(-0.35, 0.0, p.x));
+
+        // Капли стекла. Слева (где текст) их нет; на телефоне нижние приглушены.
+        float right = mix(1.0, smoothstep(-0.35, 0.05, p.x), uWide);
+        float mob = mix(mix(0.1, 1.0, smoothstep(-0.02, 0.22, p.y)), 1.0, uWide); // телефон: текст в нижней половине
+        vec4 g;
+        g = glass(2, p, t, 0.03, L, 0.8);  col = mix(col, g.rgb, g.a * right * mob);
+        g = glass(0, p, t, 0.09, L, 1.0);  col = mix(col, g.rgb, g.a);
+        g = glass(1, p, t, 0.08, L, 0.85); col = mix(col, g.rgb, g.a * right * mob);
 
         // Боке: редкие мягкие огоньки.
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 6; i++) {
           if (uLite > 0.5) break;
           float fi = float(i);
           vec2 c = vec2(hash(vec2(fi, 1.7)) - 0.5, hash(vec2(fi, 9.1)) - 0.5) * vec2(uAspect, 1.0);
           c += 0.03 * vec2(sin(t * 1.3 + fi), cos(t * 1.1 + fi * 2.0));
-          float sz = 0.008 + 0.02 * hash(vec2(fi, 4.4));
-          col += vec3(0.25, 0.4, 0.9) * 0.18 * smoothstep(sz, sz * 0.3, length(p - c));
+          float sz = 0.008 + 0.018 * hash(vec2(fi, 4.4));
+          col += vec3(0.3, 0.45, 1.0) * 0.16 * smoothstep(sz, sz * 0.3, length(p - c));
         }
 
-        // Под текстом чуть темнее — для читаемости.
-        col *= mix(mix(0.6, 1.0, smoothstep(-0.5, 0.15, p.y)),
-                   mix(0.5, 1.0, smoothstep(-0.95, 0.1, p.x / max(uAspect * 0.5, 0.5))), uWide);
-        col *= 1.0 - 0.3 * dot(p, p);                      // виньетка
+        // Под текстом темнее — для читаемости.
+        col *= mix(mix(0.7, 1.0, smoothstep(-0.5, 0.15, p.y)),
+                   mix(0.55, 1.0, smoothstep(-0.95, 0.05, p.x / max(uAspect * 0.5, 0.5))), uWide);
+        col *= 1.0 - 0.25 * dot(p, p);                     // виньетка
         col += (hash(vUv * 1024.0 + uTime) - 0.5) / 255.0; // зерно против полос
         // Страховка: один NaN в фоне через преломление и bloom чернит весь кадр.
         if (any(isnan(col)) || any(isinf(col))) col = vec3(0.02, 0.05, 0.3);
