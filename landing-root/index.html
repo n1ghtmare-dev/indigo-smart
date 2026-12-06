@@ -474,11 +474,7 @@
     <section class="view" id="view-portfolio" data-view="portfolio">
       <h1 class="page-title">Портфолио</h1>
       <p class="page-sub">Подборка кейсов и завершённых работ.</p>
-      <div class="glass empty-state">
-        <span class="empty-state__glyph">✦</span>
-        <span class="empty-state__title">Раздел в работе</span>
-        <span class="empty-state__text">Скоро здесь появятся мои кейсы.</span>
-      </div>
+      <div class="cards" id="portfolioGrid"></div>
     </section>
 
     <section class="view" id="view-projects" data-view="projects">
@@ -535,6 +531,12 @@
     { name:"Cosmo — планирование снабжения", category:"Расчётная модель", path:"/cosmo/", thumb:"/thumbs/cosmo.webp", note:"Интерактивный план снабжения орбитального топливного узла: сценарии, физические ограничения, экономика и сравнение альтернатив." }
   ];
   document.getElementById("projectsGrid").innerHTML = PROJECTS.map(siteCard).join("");
+
+  /* Сайт-портфолио: отдельный роут /portfolio/, сейчас в работе. */
+  const PORTFOLIO = [
+    { name:"Портфолио — прототип", category:"В работе", path:"/portfolio/", thumb:"/thumbs/portfolio.webp", note:"Сайт-портфолио в стиле «из будущего»: при входе появляется переливающаяся стеклянная желешка, светится и моргает. Пока только интро." }
+  ];
+  document.getElementById("portfolioGrid").innerHTML = PORTFOLIO.map(siteCard).join("");
 
   const PLANS = [
     {

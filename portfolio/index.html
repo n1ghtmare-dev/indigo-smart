@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Портфолио — прототип</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%237aa8ff'/><circle cx='12' cy='14' r='2.4' fill='%230a0f2e'/><circle cx='20' cy='14' r='2.4' fill='%230a0f2e'/></svg>">
+<style>
+  html, body { margin: 0; height: 100%; background: #040826; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; cursor: pointer; touch-action: none; }
+  .veil { position: fixed; inset: 0; background: #02030f; pointer-events: none; transition: opacity 1.2s ease; }
+  .veil.off { opacity: 0; }
+  .nogl { position: fixed; inset: 0; display: none; place-items: center; color: #9fb4ff; font: 16px/1.4 system-ui, sans-serif; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="nogl" id="nogl">Браузер не поддерживает WebGL.</div>
+<div class="veil" id="veil"></div>
+<script type="module" src="jelly.js"></script>
+</body>
+</html>
