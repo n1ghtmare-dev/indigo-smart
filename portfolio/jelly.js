@@ -12,16 +12,29 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const isSmall = Math.min(innerWidth, innerHeight) < 700;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// Таймлайн интро (секунды от вспышки, которую запускает fx.js).
+const REVEAL = 2.2;     // желешка начинает уплывать на место, проявляется контент
+const MOVE = 1.3;
+const ASM_DELAY = 0.35; // старт сборки интерфейса из искр
+const FIRST_BLINK = 1.45;
+
+// Отладка (fx.js читает те же параметры): один застывший кадр для скриншотов
+// на машинах без видеокарты. ?t — секунда интро, ?burst — секунда вспышки,
+// ?asm — секунда сборки, ?loader — доля загрузки.
+const Q = new URLSearchParams(location.search);
+const num = (k) => { const v = parseFloat(Q.get(k)); return Number.isFinite(v) ? v : null; };
+const FREEZE = num('t') ?? (num('asm') !== null ? REVEAL + ASM_DELAY + num('asm')
+  : num('burst') !== null ? num('burst') - 0.14 : num('loader') !== null ? -1 : null);
+
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({
     antialias: true, powerPreference: 'high-performance',
-    preserveDrawingBuffer: new URLSearchParams(location.search).has('t'), // для скриншотов в отладке
+    preserveDrawingBuffer: FREEZE !== null, // для скриншотов в отладке
   });
 } catch (e) {
-  // Без WebGL просто показываем контент.
-  window.__loaderDone?.();
-  document.body.classList.add('is-revealed');
+  // Без WebGL: спидометр доиграет, а контент проявится без желешки.
+  window.__fx?.ready();
   throw e;
 }
 renderer.setPixelRatio(Math.min(devicePixelRatio, isSmall ? 1.5 : 2));
@@ -57,30 +70,71 @@ const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(envScene, 0.02).texture;
 }
 
-// ---------- Фон: глубокий синий с плывущими неоновыми пятнами ----------
-// Он часть сцены (а не CSS), чтобы стекло желешки его преломляло.
+// ---------- Фон: глубокий синий с шёлковыми лентами ----------
+// Полупрозрачные ленты с переливающимися краями медленно текут, как на
+// референсе. Фон — часть сцены (а не CSS), чтобы стекло желешки его преломляло.
 const bg = new THREE.Mesh(
   new THREE.PlaneGeometry(2, 2),
   new THREE.ShaderMaterial({
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uFade: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uWide: { value: 1 } },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.9999, 1.0); }`,
     fragmentShader: `
-      varying vec2 vUv; uniform float uTime, uAspect, uFade;
-      vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
-      float blob(vec2 p, vec2 c, float r){ return exp(-dot(p-c, p-c) / (r*r)); }
+      varying vec2 vUv; uniform float uTime, uAspect, uWide;
+      vec3 lin(vec3 c){ return pow(max(c, 0.0), vec3(2.2)); }
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      vec3 irid(float h){ return 0.5 + 0.5 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67))); }
+
+      // Лента шёлка: широкая полоса вокруг волнистой оси, освещённая с одной
+      // стороны (верхний край светится и переливается, нижний — в тени).
+      vec3 ribbon(vec2 p, float ang, float off, float wid, float ph, float t, float amp){
+        float c = cos(ang), s = sin(ang);
+        vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+        float axis = off + 0.14 * sin(q.x * 1.5 + t * 1.0 + ph) + 0.05 * sin(q.x * 3.1 - t * 0.7 + ph * 2.0);
+        float w = wid * (0.7 + 0.4 * sin(q.x * 1.2 + ph + t * 0.5));
+        float u = (q.y - axis) / w;                         // -1 низ .. 1 верх
+        float fill = smoothstep(1.05, 0.55, abs(u));
+        float lit = pow(clamp(0.5 + 0.5 * u, 0.0, 1.0), 1.6);
+        float rimTop = exp(-pow((u - 0.9) * 4.5, 2.0));
+        float rimBot = exp(-pow((u + 0.95) * 7.0, 2.0)) * 0.35;
+        float fold = pow(0.5 + 0.5 * sin(u * 3.2 + q.x * 1.8 + t * 0.6 + ph), 6.0) * fill;
+        vec3 tint = irid(q.x * 0.16 + u * 0.25 + t * 0.1 + ph);
+        vec3 deep = vec3(0.16, 0.32, 1.0);
+        vec3 body = fill * (0.18 + 0.62 * lit) * mix(deep, tint, 0.3) + fold * mix(deep, tint, 0.55) * 0.22;
+        vec3 edge = (rimTop + rimBot) * mix(vec3(0.75, 0.88, 1.0), tint, 0.55);
+        return amp * (body * 0.55 + edge * 0.75);
+      }
+
       void main(){
         vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
-        float t = uTime * 0.12;
-        vec3 col = lin(vec3(0.016, 0.035, 0.18));
-        col += lin(vec3(0.12, 0.24, 1.0)) * 0.55 * blob(p, vec2(0.55 + 0.08*sin(t*1.3), 0.32 + 0.05*cos(t)), 0.55);
-        col += lin(vec3(0.55, 0.18, 1.0)) * 0.42 * blob(p, vec2(-0.6 + 0.07*cos(t*0.9), -0.35 + 0.06*sin(t*1.1)), 0.5);
-        col += lin(vec3(0.0, 0.75, 1.0)) * 0.30 * blob(p, vec2(0.05*sin(t*0.7), 0.02), 0.42);
-        col += lin(vec3(1.0, 0.35, 0.8)) * 0.18 * blob(p, vec2(-0.25 + 0.1*sin(t*0.6), 0.4), 0.35);
-        col *= 1.0 - 0.55 * dot(p, p);                 // виньетка
+        float t = uTime * 0.16;
+        vec3 col = mix(lin(vec3(0.012, 0.025, 0.13)), lin(vec3(0.06, 0.13, 0.58)),
+                       smoothstep(-0.7, 0.9, p.y * 0.6 + p.x * 0.55));
+        vec2 lp = p - vec2(0.42 * uWide, 0.06);
+        col += lin(vec3(0.2, 0.35, 1.0)) * 0.45 * exp(-dot(lp, lp) * 3.2);      // свет за желешкой
+
+        vec3 r = vec3(0.0);
+        r += ribbon(p, -0.22, -0.40, 0.17, 0.0, t, 1.0);   // широкая снизу, под плашками
+        r += ribbon(p,  0.95,  0.62, 0.15, 2.1, t, 0.9);   // справа сверху
+        r += ribbon(p,  0.40,  0.30, 0.09, 4.2, t, 0.55);  // за желешкой
+        r += ribbon(p, -0.95,  0.78, 0.07, 5.7, t, 0.3);   // слева сверху, еле видна
+        col += r * 0.62;                                   // ленты — сразу в линейном цвете
+
+        // Боке: редкие мягкие огоньки.
+        for (int i = 0; i < 8; i++) {
+          float fi = float(i);
+          vec2 c = vec2(hash(vec2(fi, 1.7)) - 0.5, hash(vec2(fi, 9.1)) - 0.5) * vec2(uAspect, 1.0);
+          c += 0.03 * vec2(sin(t * 1.3 + fi), cos(t * 1.1 + fi * 2.0));
+          float sz = 0.008 + 0.022 * hash(vec2(fi, 4.4));
+          float b = smoothstep(sz, sz * 0.4, length(p - c));
+          col += lin(vec3(0.55, 0.75, 1.0)) * 0.22 * b;
+        }
+
+        // Слева, под текстом, чуть темнее — для читаемости (только на широких).
+        col *= mix(1.0, mix(0.55, 1.0, smoothstep(-0.95, 0.1, p.x / max(uAspect * 0.5, 0.5))), uWide);
+        col *= 1.0 - 0.35 * dot(p, p);                     // виньетка
         col += (hash(vUv * 1024.0 + uTime) - 0.5) / 255.0; // зерно против полос
-        gl_FragColor = vec4(col * uFade, 1.0);
+        gl_FragColor = vec4(col, 1.0);
       }`,
   })
 );
@@ -204,8 +258,9 @@ const irisTex = (() => {
   return t;
 })();
 const eyeGeo = new THREE.SphereGeometry(0.17, 40, 28);
-const eyeMat = new THREE.MeshPhysicalMaterial({
-  color: 0x03051a, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.08, envMapIntensity: 0.12,
+// Без отражений: глаз остаётся тёмным и «мультяшно» глянцевым за счёт бликов.
+const eyeMat = new THREE.MeshBasicMaterial({
+  color: 0x050822,
   transparent: true, // прозрачные объекты не попадают в буфер преломления — стекло не «двоит» глаза
 });
 const irisMat = new THREE.MeshBasicMaterial({ map: irisTex, transparent: true, depthWrite: false });
@@ -235,7 +290,7 @@ const EYE_X = 0.3, EYE_Y = 0.1;
 // ---------- Постобработка: мягкое свечение ----------
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.65, 0.88);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.35, 0.9);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -258,11 +313,11 @@ addEventListener('pointerdown', (e) => {
   const rPx = 1.25 * jelly.scale.x / viewH * innerHeight;
   if (Math.hypot(e.clientX - sx, e.clientY - sy) > rPx) return;
   squishV += 5;
-  blinkAt(clock.getElapsedTime());
+  blinkAt(introT);
 });
 
 // Моргание: быстрое закрытие и чуть более медленное открытие, иногда дважды.
-let blinkStart = -1, nextBlink = 1.9;
+let blinkStart = -1, nextBlink = FIRST_BLINK;
 const BLINK = 0.17;
 function blinkAt(t) { blinkStart = t; }
 function lid(t) {
@@ -292,6 +347,7 @@ function resize() {
   renderer.setSize(w, h);
   composer.setSize(w, h);
   bg.material.uniforms.uAspect.value = aspect;
+  bg.material.uniforms.uWide.value = w > 820 ? 1 : 0;
 }
 addEventListener('resize', resize);
 resize();
@@ -299,37 +355,43 @@ resize();
 // ---------- Кадр ----------
 const clock = new THREE.Clock();
 const tmp = new THREE.Vector3();
-let lastT = 0;
-const REVEAL = 2.5;   // после первого моргания желешка уплывает, проявляется контент
-const MOVE = 1.3;
-let ready = false, revealed = false;
+let lastT = 0, introT = -1;
+let introStart = Infinity;          // ставит fx.js в момент вспышки
+let ready = false, revealed = false, assembled = false;
 const easeInOut = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-
-// Отладка: ?t=2.5 рисует один кадр на заданной секунде и останавливается
-// (для скриншотов на машинах без видеокарты).
-const freezeAt = parseFloat(new URLSearchParams(location.search).get('t'));
+window.__startIntro = () => { introStart = clock.getElapsedTime(); };
+window.__jellyScreen = () => {
+  camera.updateMatrixWorld();
+  screenPos.copy(jelly.position).project(camera);
+  return {
+    x: (screenPos.x + 1) / 2 * innerWidth,
+    y: (1 - screenPos.y) / 2 * innerHeight,
+    r: 1.1 * jelly.scale.x / viewH * innerHeight,
+  };
+};
 
 function frame() {
-  const t = Number.isFinite(freezeAt) ? freezeAt : clock.getElapsedTime();
-  const dt = Math.min(0.05, t - lastT);
-  lastT = t;
+  const now = FREEZE !== null ? Math.max(FREEZE, 0) + 3 : clock.getElapsedTime(); // колыхание и фон
+  const t = FREEZE !== null ? FREEZE : now - introStart;                          // время интро
+  introT = t;
+  const dt = Math.min(0.05, Math.max(0, now - lastT));
+  lastT = now;
 
-  if (!ready) { ready = true; window.__loaderDone?.(); }
+  if (!ready) { ready = true; window.__fx?.ready(); }
   if (!revealed && t >= REVEAL) { revealed = true; document.body.classList.add('is-revealed'); }
   const place = easeInOut(smooth(REVEAL, REVEAL + MOVE, t));
   const scrollK = Math.min(1.5, scrollY / innerHeight);
 
-  // Появление: фон проступает, затем желешка «выпрыгивает» с пружинкой.
-  const appear = elasticOut((t - 0.45) / 1.4);
-  const glow = smooth(0.4, 2.0, t);
-  bg.material.uniforms.uTime.value = t;
-  bg.material.uniforms.uFade.value = smooth(0, 1.2, t);
+  // Появление: из вспышки желешка «выпрыгивает» с пружинкой.
+  const appear = elasticOut((t - 0.02) / 1.35);
+  const glow = smooth(0, 1.3, t);
+  bg.material.uniforms.uTime.value = now;
 
   // Деформация тела.
   const pos = posAttr.array;
   for (let i = 0; i < pos.length; i += 3) {
     const x = dirs[i], y = dirs[i + 1], z = dirs[i + 2];
-    const r = radius(x, y, z, t);
+    const r = radius(x, y, z, now);
     pos[i] = x * r;
     pos[i + 1] = y * r;
     pos[i + 2] = z * r * DEPTH;
@@ -349,13 +411,13 @@ function frame() {
     const ex = g.userData.side * EYE_X + look.x * 0.05;
     const ey = EYE_Y + look.y * 0.04;
     tmp.set(ex, ey, 0.92).normalize();
-    const r = radius(tmp.x, tmp.y, tmp.z, t);
+    const r = radius(tmp.x, tmp.y, tmp.z, now);
     g.position.set(tmp.x * r, tmp.y * r, tmp.z * r * DEPTH + 0.02);
     g.lookAt(g.position.x * 2.2, g.position.y * 2.2, 3);
     g.scale.set(1, open, 1);
   }
 
-  sheenMat.uniforms.uTime.value = t;
+  sheenMat.uniforms.uTime.value = now;
   sheenMat.uniforms.uGlow.value = glow;
 
   // Пружинка от клика.
@@ -363,26 +425,37 @@ function frame() {
   squish += squishV * dt;
 
   // Дыхание, парение, поворот к курсору.
-  const breath = Math.sin(t * 2) * 0.016;
+  const breath = Math.sin(now * 2) * 0.016;
   const s = Math.max(0.0001, appear) * (1 + (home.s - 1) * place);
   jelly.scale.set(s * (1 + breath + 0.12 * squish), s * (1 - breath - 0.16 * squish), s);
   jelly.position.x = home.x * place;
-  jelly.position.y = (calm ? 0 : Math.sin(t * 1.1) * 0.07) - (1 - Math.min(1, appear)) * 0.4
+  jelly.position.y = (calm ? 0 : Math.sin(now * 1.1) * 0.07) * Math.min(1, appear)
     + home.y * place + scrollK * viewH * 0.62; // при прокрутке уплывает вверх медленнее текста
   jelly.rotation.y = look.x * 0.45 + (1 - glow) * -0.8;
   jelly.rotation.x = -look.y * 0.28;
-  jelly.rotation.z = calm ? 0 : Math.sin(t * 0.7) * 0.05;
+  jelly.rotation.z = calm ? 0 : Math.sin(now * 0.7) * 0.05;
 
   // Свечение: ореол дышит, bloom набирает силу вместе с появлением.
-  halo.material.opacity = glow * (0.5 + 0.08 * Math.sin(t * 1.6));
+  halo.material.opacity = glow * (0.5 + 0.08 * Math.sin(now * 1.6));
   halo.position.x = jelly.position.x;
   halo.position.y = jelly.position.y;
-  halo.scale.setScalar(5.2 * Math.max(0.2, appear) * (1 + (home.s - 1) * place) * (1 + 0.03 * Math.sin(t * 1.6)));
-  bloom.strength = 0.25 + 0.4 * glow;
+  halo.scale.setScalar(5.2 * Math.max(0.2, appear) * (1 + (home.s - 1) * place) * (1 + 0.03 * Math.sin(now * 1.6)));
+  bloom.strength = 0.2 + 0.3 * glow;
 
   composer.render();
+
+  // Сборка интерфейса — после рендера, когда позиция желешки на экране известна.
+  if (!assembled && t >= REVEAL + ASM_DELAY) {
+    assembled = true;
+    // В отладке ?t — сразу всё видно; ?asm — застывший кадр сборки.
+    if (num('t') !== null) window.__fx?.revealAll();
+    else window.__fx?.assemble(num('asm'));
+  }
 }
 
-if (Number.isFinite(freezeAt)) { window.__j = { renderer, composer, scene, camera, bg, bloom, frame }; document.body.classList.add('notrans'); nextBlink = Infinity;
-  if (new URLSearchParams(location.search).has('blink')) blinkStart = freezeAt - BLINK * 0.45; frame(); document.body.dataset.ready = '1'; }
-else renderer.setAnimationLoop(frame);
+if (FREEZE !== null) {
+  window.__j = { renderer, composer, scene, camera, bg, bloom, frame };
+  nextBlink = Infinity;
+  if (Q.has('blink')) blinkStart = FREEZE - BLINK * 0.45;
+  frame();
+} else renderer.setAnimationLoop(frame);

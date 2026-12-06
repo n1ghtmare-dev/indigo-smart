@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;300;400;500;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 { "imports": {
@@ -22,46 +22,20 @@
 </head>
 <body>
 
-<!-- Экран загрузки: CSS-свечение и счётчик, пока грузится three.js.
-     Когда сцена готова, из свечения «выпрыгивает» желешка (jelly.js). -->
+<!-- Экран загрузки — «спидометр»: дуга и вспышку рисует fx.js на холсте,
+     число и подпись — здесь, чтобы шрифт был чётким. -->
 <div class="loader" id="loader" aria-live="polite">
-  <div class="loader__orb"></div>
-  <div class="loader__meta">
-    <span class="loader__count" id="loaderCount">00</span><span class="loader__pct">%</span>
-    <span class="loader__label" id="loaderLabel">инициализация</span>
+  <div class="gauge">
+    <div class="gauge__num"><span id="lnum">0</span><sup>%</sup></div>
+    <div class="gauge__label" id="llabel">загрузка сцены</div>
   </div>
 </div>
-<script>
-  // Счётчик плавно ползёт к 90%, пока не придёт сигнал готовности от сцены.
-  (() => {
-    const el = document.getElementById('loaderCount');
-    let v = 0, done = false;
-    const tick = () => {
-      if (done) return;
-      v += (90 - v) * 0.045;
-      el.textContent = String(Math.floor(v)).padStart(2, '0');
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    window.__loaderDone = () => {
-      done = true;
-      const from = v, t0 = performance.now();
-      const fin = (now) => {
-        const k = Math.min(1, (now - t0) / 450);
-        el.textContent = String(Math.floor(from + (100 - from) * k)).padStart(2, '0');
-        if (k < 1) requestAnimationFrame(fin);
-      };
-      requestAnimationFrame(fin);
-      document.getElementById('loaderLabel').textContent = 'привет';
-      document.body.classList.add('is-ready');
-    };
-  })();
-</script>
+<script src="fx.js"></script>
 
 
 <header class="top">
-  <a class="brand" href="/portfolio/"><i class="brand__dot"></i>IndigoSmart</a>
-  <nav class="top__nav">
+  <a class="brand" href="/portfolio/" data-reveal><i class="brand__dot"></i>IndigoSmart</a>
+  <nav class="top__nav" data-reveal>
     <a href="#work">Работы</a>
     <a href="#stack">Стек</a>
     <a href="#contact" class="pill">Написать</a>
@@ -70,27 +44,27 @@
 
 <main>
   <section class="hero">
-    <p class="kicker">портфолио · 2026</p>
-    <h1 class="hero__title">Цифровые вещи,<br><span class="grad">которые живут.</span></h1>
-    <p class="hero__sub">Сайты, 3D-интерфейсы и расчётные модели — от идеи до продакшена. Быстро, аккуратно, с вниманием к деталям.</p>
-    <a class="ask glass" href="#work">
+    <p class="kicker" data-reveal>портфолио · 2026</p>
+    <h1 class="hero__title"><span class="line" data-reveal>Цифровые вещи,</span><span class="line grad" data-reveal>которые живут.</span></h1>
+    <p class="hero__sub" data-reveal>Сайты, 3D-интерфейсы и расчётные модели — от идеи до продакшена. Быстро, аккуратно, с вниманием к деталям.</p>
+    <a class="ask glass" href="#work" data-reveal>
       <span class="ask__spark">✦</span>
       <span class="ask__text">Посмотреть, что я уже сделал</span>
       <span class="ask__go">→</span>
     </a>
 
     <div class="tiles">
-      <div class="tile glass">
+      <div class="tile glass" data-reveal>
         <span class="tile__ico">◈</span>
         <b>3D и WebGL</b>
         <span>Интерфейсы, которые хочется трогать: three.js, шейдеры.</span>
       </div>
-      <div class="tile glass">
+      <div class="tile glass" data-reveal>
         <span class="tile__ico">❏</span>
         <b>Сайты под ключ</b>
         <span>Лендинги и сервисы: дизайн, вёрстка, деплой.</span>
       </div>
-      <div class="tile glass">
+      <div class="tile glass" data-reveal>
         <span class="tile__ico">∑</span>
         <b>Расчётные модели</b>
         <span>Сложные данные — в понятный интерактивный инструмент.</span>
@@ -98,7 +72,7 @@
     </div>
   </section>
 
-  <section class="work" id="work">
+  <section class="work" id="work" data-scroll>
     <p class="kicker">избранное</p>
     <div class="cases">
       <a class="case glass" href="/cosmograph/" target="_blank" rel="noopener">
@@ -128,7 +102,7 @@
     </div>
   </section>
 
-  <section class="stack" id="stack">
+  <section class="stack" id="stack" data-scroll>
     <p class="kicker">стек</p>
     <ul class="chips">
       <li>three.js</li><li>WebGL / GLSL</li><li>JavaScript</li><li>Python</li>
@@ -136,13 +110,13 @@
     </ul>
   </section>
 
-  <section class="contact" id="contact">
+  <section class="contact" id="contact" data-scroll>
     <h2 class="contact__title">Есть идея?<br><span class="grad">Соберём её вместе.</span></h2>
     <!-- TODO: подставить настоящий контакт (Telegram или почту). -->
     <a class="pill pill--big" href="#contact">Написать мне</a>
   </section>
 
-  <footer class="foot">© 2026 IndigoSmart</footer>
+  <footer class="foot" data-scroll>© 2026 IndigoSmart</footer>
 </main>
 
 <script type="module" src="jelly.js"></script>
