@@ -21,11 +21,12 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 //  glass    — настоящее преломление (лишний проход рендера сцены)
 //  bgScale  — разрешение фона относительно экрана (он плавный — можно мельче)
 //  bgEvery  — фон обновляется раз в N кадров (он медленный)
-//  fps      — потолок кадров в секунду
+//  fps      — потолок кадров в секунду (0 — без потолка: каждый кадр экрана,
+//             иначе на 144 Гц пропуски кадров идут неровно и движение дёргается)
 const TIERS = [
   { dpr: 1,   detail: 16, bloom: false, glass: false, bgScale: 0.3,  bgEvery: 3, fps: 30 },
-  { dpr: 1.5, detail: 28, bloom: true,  glass: true,  bgScale: 0.42, bgEvery: 2, fps: 60, bloomScale: 0.5 },
-  { dpr: 2,   detail: 44, bloom: true,  glass: true,  bgScale: 0.6,  bgEvery: 1, fps: 60, bloomScale: 1 },
+  { dpr: 1.5, detail: 28, bloom: true,  glass: true,  bgScale: 0.42, bgEvery: 1, fps: 0, bloomScale: 0.5 },
+  { dpr: 2,   detail: 38, bloom: true,  glass: true,  bgScale: 0.6,  bgEvery: 1, fps: 0, bloomScale: 1 },
 ];
 let tier = window.__QUALITY?.tier ?? 2;
 
@@ -640,28 +641,29 @@ function frame() {
 // Цикл: потолок кадров по уровню (и 60 на экранах 120 Гц), 20 кадров, когда
 // первый экран прокручен, подстройка качества по реальному времени кадра.
 let lastRender = 0, ema = 0, emaN = 0, adaptAt = 0;
+// Подстройка только вниз и только по устойчивой медлительности: каждая смена
+// пересоздаёт буферы рендера (это рывок), поэтому никаких «качелей» вверх-вниз.
+// Мерить начинаем после сборки интерфейса — интро с первой отрисовкой и
+// выделением буферов тяжёлое и не показательно.
+const ADAPT_FROM = REVEAL + ASM_DELAY + 2.5;
 function adapt(ms, nowMs) {
-  if (ms > 250) { emaN = 0; return; }          // вкладка была в фоне — не считаем
-  ema = emaN ? ema * 0.9 + ms * 0.1 : ms;
+  if (ms > 250 || introT < ADAPT_FROM) { emaN = 0; return; } // фон вкладки / ещё интро
+  ema = emaN ? ema * 0.95 + ms * 0.05 : ms;
   emaN++;
-  if (emaN < 40 || nowMs < adaptAt) return;
-  const target = 1000 / TIERS[tier].fps;
-  if (ema > target * 1.4) {                       // стабильно не успеваем
-    if (dynScale > 0.75) dynScale = Math.max(0.6, dynScale - 0.15);
-    else if (tier > 0) { dynScale = 1; applyTier(tier - 1); }
-    else return;
-    resize();
-    adaptAt = nowMs + 2000; emaN = 0;
-  } else if (ema < target * 0.85 && dynScale < 1) { // запас есть — возвращаем резкость
-    dynScale = Math.min(1, dynScale + 0.1);
-    resize();
-    adaptAt = nowMs + 5000; emaN = 0;
-  }
+  if (emaN < 90 || nowMs < adaptAt) return;        // ~1.5 с устойчивой картины
+  const fps = TIERS[tier].fps || 60;
+  if (ema <= 1000 / fps * 1.45) return;            // успеваем (с запасом на 30 к/с у vsync)
+  if (dynScale > 0.7) dynScale = dynScale > 0.9 ? 0.8 : 0.65;
+  else if (tier > 0) { dynScale = 1; applyTier(tier - 1); }
+  else return;
+  resize();
+  adaptAt = nowMs + 3000; emaN = 0;
 }
 function loop() {
   const nowMs = performance.now();
   const off = scrollY > innerHeight * 1.1;        // желешка уплыла, виден только фон
-  const interval = off ? 50 : 1000 / TIERS[tier].fps * 0.9;
+  const fps = TIERS[tier].fps;
+  const interval = off ? 50 : fps ? 1000 / fps * 0.9 : 0; // потолок только у слабого уровня
   const ms = nowMs - lastRender;
   if (ms < interval) return;
   lastRender = nowMs;
