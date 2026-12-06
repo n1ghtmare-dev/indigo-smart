@@ -104,14 +104,14 @@ const bg = new THREE.Mesh(
         // Нормаль скруглённого сечения, повёрнутая «скруткой» и наклоном оси.
         float nz0 = sqrt(max(0.0, 1.0 - u * u));
         float ct = cos(twist), st = sin(twist) * 0.6;
-        vec3 nl = vec3(0.0, u * ct - nz0 * st, abs(u * st + nz0 * ct));
+        vec3 nl = vec3(0.0, u * ct - nz0 * st, abs(u * st + nz0 * ct) + 1e-3); // не даём нормали стать нулевой
         nl.x = -slope * nl.y;
         nl = normalize(nl);
         vec3 n = vec3(c * nl.x + s * nl.y, -s * nl.x + c * nl.y, nl.z);
 
         float diff = max(dot(n, L), 0.0);
         float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 40.0);
-        float fres = pow(1.0 - n.z, 2.2);
+        float fres = pow(clamp(1.0 - n.z, 0.0, 1.0), 2.2); // clamp: иначе на GPU pow(<0) = NaN и кадр чернеет
         vec3 tint = irid(n.x * 0.4 + n.y * 0.3 + q.x * 0.1 + t * 0.06 + ph);
         vec3 deep = vec3(0.07, 0.2, 1.0);
         vec3 col = deep * (0.22 + 1.05 * diff)
@@ -158,7 +158,9 @@ const bg = new THREE.Mesh(
                    mix(0.5, 1.0, smoothstep(-0.95, 0.1, p.x / max(uAspect * 0.5, 0.5))), uWide);
         col *= 1.0 - 0.3 * dot(p, p);                      // виньетка
         col += (hash(vUv * 1024.0 + uTime) - 0.5) / 255.0; // зерно против полос
-        gl_FragColor = vec4(col, 1.0);
+        // Страховка: один NaN в фоне через преломление и bloom чернит весь кадр.
+        if (any(isnan(col)) || any(isinf(col))) col = vec3(0.02, 0.05, 0.3);
+        gl_FragColor = vec4(max(col, 0.0), 1.0);
       }`,
   })
 );
@@ -242,7 +244,7 @@ const sheenMat = new THREE.ShaderMaterial({
     varying vec3 vN; varying vec3 vV; varying vec3 vP; uniform float uTime, uGlow;
     void main(){
       float f = 1.0 - clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0);
-      float h = atan(vP.y, vP.x) / 6.2831 + vP.z * 0.3 + uTime * 0.05;
+      float h = atan(vP.y, vP.x + 1e-5) / 6.2831 + vP.z * 0.3 + uTime * 0.05;
       vec3 c = 0.5 + 0.5 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67)));   // радуга
       c = mix(c, vec3(1.0, 0.45, 0.9), 0.25);
       float a = pow(f, 2.0) * 1.45 + 0.05 * smoothstep(0.2, -1.0, vP.y);
