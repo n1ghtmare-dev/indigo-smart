@@ -11,15 +11,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;300;400;500;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=10">
+<!-- Карта импортов — строго до любой загрузки модулей (и до modulepreload):
+     иначе Firefox, Safari и не самые новые Chrome её отбрасывают и jelly.js падает. -->
 <script type="importmap">
 { "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
 </script>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;300;400;500;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 
@@ -31,7 +33,7 @@
     <div class="gauge__label" id="llabel">загрузка сцены</div>
   </div>
 </div>
-<script src="fx.js?v=10"></script>
+<script src="fx.js?v=11"></script>
 
 
 <header class="top">
@@ -120,6 +122,6 @@
   <footer class="foot" data-scroll>© 2026 IndigoSmart</footer>
 </main>
 
-<script type="module" src="jelly.js?v=10"></script>
+<script type="module" src="jelly.js?v=11"></script>
 </body>
 </html>
