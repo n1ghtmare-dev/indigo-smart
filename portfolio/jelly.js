@@ -72,7 +72,8 @@ const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 10
 const pmrem = new THREE.PMREMGenerator(renderer);
 // Своё окружение для отражений: мягкое цветное «небо» без ламп-прямоугольников
 // (у RoomEnvironment они дают квадратные блики на стекле).
-{
+// Строится в start(), а не при загрузке модуля, — чтобы не блокировать спидометр.
+function buildEnv() {
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(
     new THREE.SphereGeometry(10, 64, 32),
@@ -92,6 +93,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
     })
   ));
   scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+  pmrem.dispose();
 }
 
 // ---------- Фон: глубокий синий со стеклянными волнами ----------
@@ -524,7 +526,6 @@ function applyTier(n) {
   resize();
 }
 addEventListener('resize', resize);
-applyTier(tier);
 
 // ---------- Кадр ----------
 const clock = new THREE.Clock();
@@ -668,9 +669,46 @@ function loop() {
   frame();
 }
 
-if (FREEZE !== null) {
-  window.__j = { renderer, composer, scene, camera, bg, bloom, frame, tier: () => tier };
-  nextBlink = Infinity;
-  if (Q.has('blink')) blinkStart = FREEZE - BLINK * 0.45;
-  frame();
-} else renderer.setAnimationLoop(loop);
+// ---------- Запуск без подвисаний ----------
+// Раньше всё тяжёлое (геометрия, карта отражений и особенно компиляция
+// шейдеров стекла — на Windows через ANGLE это сотни миллисекунд) шло одним
+// куском в первом кадре, и спидометр замирал на ~90%. Теперь шаги разнесены
+// по кадрам, а шейдеры компилируются асинхронно (KHR_parallel_shader_compile):
+// браузер делает это в фоне, страница не блокируется.
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+async function warmUp() {
+  if (!renderer.compileAsync) return;
+  // Материалы постобработки (bloom, вывод) тоже компилируем заранее.
+  const mats = new Set();
+  const grab = (o) => {
+    for (const v of Object.values(o)) {
+      if (v && v.isMaterial) mats.add(v);
+      else if (Array.isArray(v)) v.forEach((m) => m && m.isMaterial && mats.add(m));
+    }
+  };
+  if (composer) composer.passes.forEach(grab);
+  const warm = new THREE.Scene();
+  const quad = new THREE.PlaneGeometry(2, 2);
+  mats.forEach((m) => { const q = new THREE.Mesh(quad, m); q.frustumCulled = false; warm.add(q); });
+  try {
+    await renderer.compileAsync(bgScene, bgCam);
+    await nextFrame();
+    await renderer.compileAsync(scene, camera);
+    await nextFrame();
+    if (mats.size) await renderer.compileAsync(warm, camera);
+  } catch (e) { /* не страшно: докомпилируется в первом кадре */ }
+  quad.dispose();
+}
+async function start() {
+  await nextFrame(); buildEnv();
+  await nextFrame(); applyTier(tier);
+  await nextFrame(); await warmUp();
+  await nextFrame();
+  if (FREEZE !== null) {
+    window.__j = { renderer, composer, scene, camera, bg, bloom, frame, tier: () => tier };
+    nextBlink = Infinity;
+    if (Q.has('blink')) blinkStart = FREEZE - BLINK * 0.45;
+    frame();
+  } else renderer.setAnimationLoop(loop);
+}
+start();

@@ -30,6 +30,20 @@ canvas.fx { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 6; 
   transition: background .9s ease;
 }
 .gauge { display: grid; justify-items: center; gap: 10px; transition: transform .45s var(--ease), opacity .35s ease, filter .45s ease; }
+/* Пульс под числом — чистый CSS (transform/opacity), крутится в потоке
+   композитора и не замирает, даже если основной поток занят компиляцией
+   шейдеров: короткая пауза выглядит как «думает», а не как зависание. */
+.gauge { position: relative; }
+.gauge::before {
+  content: ''; position: absolute; left: 50%; top: 42%; z-index: -1;
+  width: clamp(150px, 30vmin, 290px); aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(circle, rgba(143, 155, 255, .32) 0%, rgba(122, 215, 255, .12) 45%, transparent 70%);
+  transform: translate(-50%, -50%) scale(.9); opacity: .5;
+  animation: gaugePulse 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+@keyframes gaugePulse { 50% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; } }
+.loader.is-burst .gauge::before { animation: none; opacity: 0; }
 .gauge__num {
   font: 200 clamp(58px, 13vmin, 116px)/1 var(--sans); letter-spacing: -.04em;
   font-variant-numeric: tabular-nums; color: var(--ink);
