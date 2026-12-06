@@ -21,41 +21,63 @@ a { color: inherit; text-decoration: none; }
 /* Сцена с желешкой — на весь экран, позади контента. */
 canvas.scene { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; z-index: 0; }
 
-/* ---------- Загрузка: «спидометр» ---------- */
-/* Дугу, вспышку и осколки рисует fx.js на холсте .fx поверх всего. */
+/* ---------- Загрузка: «вайб сна» (тень и свет, 35мм дымка) ---------- */
+/* Руки, свечение, дымку, плёночное зерно и вспышку рисует fx.js на холсте .fx;
+   проценты растворены в синей туманной глубине неба. */
 canvas.fx { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 6; pointer-events: none; }
 .loader {
   position: fixed; inset: 0; z-index: 5; display: grid; place-items: center;
-  background: #02030f; pointer-events: none;
-  transition: background .9s ease;
+  background:
+    radial-gradient(ellipse 68% 54% at 54% 38%, rgba(76, 152, 238, .50) 0%, rgba(28, 78, 162, .22) 44%, transparent 74%),
+    radial-gradient(ellipse 100% 48% at 50% 100%, #050914 0%, #070e20 46%, rgba(12, 32, 74, 0) 84%),
+    linear-gradient(180deg, #103373 0%, #194c9d 34%, #0f2d66 64%, #050914 100%);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 1.05s ease;
 }
-.gauge { display: grid; justify-items: center; gap: 10px; transition: transform .45s var(--ease), opacity .35s ease, filter .45s ease; }
-/* Пульс под числом — чистый CSS (transform/opacity), крутится в потоке
-   композитора и не замирает, даже если основной поток занят компиляцией
-   шейдеров: короткая пауза выглядит как «думает», а не как зависание. */
-.gauge { position: relative; }
+.gauge {
+  position: relative; display: grid; justify-items: center; gap: 10px;
+  transform: translateY(-12vh);
+  transition: transform .6s var(--ease), opacity .45s ease, filter .6s ease;
+}
+/* Мягкое облако тумана за цифрами — дышит в потоке композитора. */
 .gauge::before {
-  content: ''; position: absolute; left: 50%; top: 42%; z-index: -1;
-  width: clamp(150px, 30vmin, 290px); aspect-ratio: 1; border-radius: 50%;
-  background: radial-gradient(circle, rgba(143, 155, 255, .32) 0%, rgba(122, 215, 255, .12) 45%, transparent 70%);
-  transform: translate(-50%, -50%) scale(.9); opacity: .5;
-  animation: gaugePulse 1.6s ease-in-out infinite;
+  content: ''; position: absolute; left: 50%; top: 50%; z-index: -1;
+  width: clamp(220px, 46vmin, 480px); aspect-ratio: 1.35; border-radius: 50%;
+  background: radial-gradient(circle, rgba(135, 200, 255, .20) 0%, rgba(70, 140, 235, .08) 46%, transparent 74%);
+  transform: translate(-50%, -50%) scale(.94); opacity: .65;
+  animation: gaugePulse 3.2s ease-in-out infinite;
   will-change: transform, opacity;
 }
 @keyframes gaugePulse { 50% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; } }
 .loader.is-burst .gauge::before { animation: none; opacity: 0; }
 .gauge__num {
-  font: 200 clamp(58px, 13vmin, 116px)/1 var(--sans); letter-spacing: -.04em;
-  font-variant-numeric: tabular-nums; color: var(--ink);
-  text-shadow: 0 0 30px rgba(143, 155, 255, .55);
+  font: 200 clamp(44px, 8.8vmin, 88px)/1 var(--sans);
+  letter-spacing: .08em;
+  font-variant-numeric: tabular-nums;
+  color: rgba(220, 242, 255, calc(.30 + var(--p, 0) * .30));
+  text-shadow:
+    0 0 24px rgba(145, 212, 255, calc(.42 + var(--p, 0) * .38)),
+    0 0 60px rgba(72, 148, 255, calc(.28 + var(--p, 0) * .25));
+  filter: blur(.55px);
+  user-select: none;
 }
-.gauge__num sup { font: 400 .22em/1 var(--mono); letter-spacing: 0; color: var(--dim); margin-left: .25em; vertical-align: .9em; }
-.gauge__label { font: 500 10.5px/1 var(--mono); letter-spacing: .34em; text-transform: uppercase; color: var(--dim); }
-.gauge__label.swap { animation: swap .5s var(--ease); }
-@keyframes swap { from { opacity: 0; transform: translateY(6px); filter: blur(4px); } }
-/* 100%: число «вдыхает» и растворяется во вспышке, затем гаснет фон. */
-.loader.is-burst .gauge { transform: scale(1.18); opacity: 0; filter: blur(10px); }
-.loader.is-clear { background: rgba(2, 3, 15, 0); }
+.gauge__num sup {
+  font: 200 .34em/1 var(--sans);
+  letter-spacing: .06em;
+  color: rgba(205, 234, 255, calc(.28 + var(--p, 0) * .24));
+  margin-left: .14em; vertical-align: .95em;
+}
+.gauge__label {
+  font: 300 11px/1 var(--sans); letter-spacing: .34em; text-transform: lowercase;
+  color: rgba(196, 226, 255, .42);
+  filter: blur(.25px);
+}
+.gauge__label.swap { animation: swap .65s var(--ease); }
+@keyframes swap { from { opacity: 0; transform: translateY(5px); filter: blur(5px); } }
+/* 100%: цифры мягко тают в белом свете пробуждения. */
+.loader.is-burst .gauge { transform: translateY(-12vh) scale(1.12); opacity: 0; filter: blur(16px); }
+.loader.is-clear { opacity: 0; }
 .loader.is-gone { visibility: hidden; }
 
 /* ---------- Появление контента: элементы собираются из искр ---------- */
@@ -164,4 +186,4 @@ html[data-q="mid"] .glass { backdrop-filter: blur(10px) saturate(130%); -webkit-
 html[data-q="low"] .glass { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(10, 16, 70, .8); }
 /* Анимированный filter: blur на больших блоках тоже дорогой — на слабых только прозрачность и сдвиг. */
 html[data-q="low"] [data-reveal], html[data-q="low"] [data-scroll], html[data-q="low"] .gauge { filter: none !important; }
-html[data-q="low"] .gauge__num { text-shadow: none; }
+html[data-q="low"] .gauge__num { filter: none; }

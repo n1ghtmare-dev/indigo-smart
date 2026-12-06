@@ -20,20 +20,22 @@
 } }
 </script>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" crossorigin>
+<link rel="preload" as="image" href="hand-left.webp">
+<link rel="preload" as="image" href="hand-right.webp">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;300;400;500;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 
-<!-- Экран загрузки — «спидометр»: дуга и вспышку рисует fx.js на холсте,
-     число и подпись — здесь, чтобы шрифт был чётким. -->
+<!-- Экран загрузки: две руки в туманном свете сна тянутся навстречу;
+     руки, дымку, зерно плёнки и вспышку рисует fx.js, проценты влиты в фон. -->
 <div class="loader" id="loader" aria-live="polite">
   <div class="gauge">
     <div class="gauge__num"><span id="lnum">0</span><sup>%</sup></div>
     <div class="gauge__label" id="llabel">загрузка сцены</div>
   </div>
 </div>
-<script src="fx.js?v=15"></script>
+<script src="fx.js?v=18"></script>
 
 
 <header class="top">
@@ -122,6 +124,6 @@
   <footer class="foot" data-scroll>© 2026 IndigoSmart</footer>
 </main>
 
-<script type="module" src="jelly.js?v=15"></script>
+<script type="module" src="jelly.js?v=18"></script>
 </body>
 </html>
