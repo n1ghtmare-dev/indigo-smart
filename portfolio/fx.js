@@ -379,6 +379,10 @@
   }), { threshold: 0.15 });
   addEventListener('DOMContentLoaded', () => document.querySelectorAll('[data-scroll]').forEach((el) => io.observe(el)));
 
+  // Страховка: если сцена так и не сообщила о готовности (сломалась или
+  // повисла), через 8 с загрузка всё равно завершается и контент проявляется.
+  if (!FROZEN) setTimeout(() => { if (readyAt === null) window.__fx.ready(); }, 8000);
+
   if (!FROZEN) { requestAnimationFrame(loop); return; }
 
   // ----- Отладочные кадры -----

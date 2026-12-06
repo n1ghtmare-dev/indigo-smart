@@ -690,20 +690,31 @@ async function warmUp() {
   const warm = new THREE.Scene();
   const quad = new THREE.PlaneGeometry(2, 2);
   mats.forEach((m) => { const q = new THREE.Mesh(quad, m); q.frustumCulled = false; warm.add(q); });
+  // compileAsync в некоторых браузерах с параллельной компиляцией может не
+  // завершиться никогда (внутренняя проверка падает в таймере) — поэтому
+  // каждый шаг ограничен по времени: не успел — докомпилируется в первом кадре.
+  const limited = (p, ms) => Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
   try {
-    await renderer.compileAsync(bgScene, bgCam);
+    await limited(renderer.compileAsync(bgScene, bgCam), 1500);
     await nextFrame();
-    await renderer.compileAsync(scene, camera);
+    await limited(renderer.compileAsync(scene, camera), 1500);
     await nextFrame();
-    if (mats.size) await renderer.compileAsync(warm, camera);
+    if (mats.size) await limited(renderer.compileAsync(warm, camera), 1500);
   } catch (e) { /* не страшно: докомпилируется в первом кадре */ }
   quad.dispose();
 }
 async function start() {
-  await nextFrame(); buildEnv();
-  await nextFrame(); applyTier(tier);
-  await nextFrame(); await warmUp();
-  await nextFrame();
+  // Что бы ни сломалось в подготовке — цикл всё равно стартует, иначе
+  // спидометр навсегда застрянет на 90%.
+  try {
+    await nextFrame(); buildEnv();
+    await nextFrame(); applyTier(tier);
+    await nextFrame(); await warmUp();
+    await nextFrame();
+  } catch (e) {
+    console.error('jelly: подготовка сцены', e);
+    if (!bodyDetail) try { applyTier(tier); } catch (_) { /* покажем хотя бы фон */ }
+  }
   if (FREEZE !== null) {
     window.__j = { renderer, composer, scene, camera, bg, bloom, frame, tier: () => tier };
     nextBlink = Infinity;
