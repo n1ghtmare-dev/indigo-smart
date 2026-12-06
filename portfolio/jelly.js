@@ -1,4 +1,5 @@
-// Прототип: переливающаяся желешка, которая появляется, светится и моргает.
+// Портфолио: переливающаяся желешка выпрыгивает на экране загрузки, моргает,
+// затем уплывает на своё место, и проявляется контент.
 // Тело — сфера, каждый кадр деформируемая в мягкую пятилучевую звёздочку,
 // материал — стекло с тонкоплёночным переливом (transmission + iridescence).
 import * as THREE from 'three';
@@ -18,11 +19,14 @@ try {
     preserveDrawingBuffer: new URLSearchParams(location.search).has('t'), // для скриншотов в отладке
   });
 } catch (e) {
-  document.getElementById('nogl').style.display = 'grid';
+  // Без WebGL просто показываем контент.
+  window.__loaderDone?.();
+  document.body.classList.add('is-revealed');
   throw e;
 }
 renderer.setPixelRatio(Math.min(devicePixelRatio, isSmall ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
+renderer.domElement.className = 'scene';
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -201,11 +205,11 @@ const irisTex = (() => {
 })();
 const eyeGeo = new THREE.SphereGeometry(0.17, 40, 28);
 const eyeMat = new THREE.MeshPhysicalMaterial({
-  color: 0x060926, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 0.3,
+  color: 0x03051a, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.08, envMapIntensity: 0.12,
   transparent: true, // прозрачные объекты не попадают в буфер преломления — стекло не «двоит» глаза
 });
 const irisMat = new THREE.MeshBasicMaterial({ map: irisTex, transparent: true, depthWrite: false });
-const glintMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(2.4), transparent: true });
+const glintMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(1.5), transparent: true });
 const EYE_DEPTH = 0.17 * 0.42; // передняя точка сплюснутого шара
 const eyes = [-1, 1].map((side) => {
   const g = new THREE.Group();
@@ -244,8 +248,15 @@ addEventListener('pointermove', (e) => {
   pointer.set((e.clientX / innerWidth) * 2 - 1, -((e.clientY / innerHeight) * 2 - 1));
 });
 
+// Клик по самой желешке (холст под контентом, поэтому проверяем попадание сами).
 let squish = 0, squishV = 0;
-renderer.domElement.addEventListener('pointerdown', () => {
+const screenPos = new THREE.Vector3();
+addEventListener('pointerdown', (e) => {
+  if (e.target.closest('a, button')) return;
+  screenPos.copy(jelly.position).project(camera);
+  const sx = (screenPos.x + 1) / 2 * innerWidth, sy = (1 - screenPos.y) / 2 * innerHeight;
+  const rPx = 1.25 * jelly.scale.x / viewH * innerHeight;
+  if (Math.hypot(e.clientX - sx, e.clientY - sy) > rPx) return;
   squishV += 5;
   blinkAt(clock.getElapsedTime());
 });
@@ -265,12 +276,19 @@ const elasticOut = (x) => x <= 0 ? 0 : x >= 1 ? 1
   : Math.pow(2, -10 * x) * Math.sin((x * 10 - 0.75) * (2 * Math.PI) / 3) + 1;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// ---------- Размеры ----------
+// ---------- Размеры и место желешки после интро ----------
+// Компьютер: справа от текста. Телефон: сверху, над заголовком.
+let viewH = 1;
+const home = { x: 0, y: 0, s: 1 };
 function resize() {
   const w = innerWidth, h = innerHeight, aspect = w / h;
   camera.aspect = aspect;
   camera.position.set(0, 0, aspect < 1 ? 7.2 / Math.max(aspect, 0.5) * 0.62 : 7.2);
   camera.updateProjectionMatrix();
+  viewH = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z;
+  const viewW = viewH * aspect;
+  if (w > 820) Object.assign(home, { x: viewW * 0.25, y: viewH * 0.02, s: 0.82 });
+  else Object.assign(home, { x: 0, y: viewH * 0.23, s: 0.62 });
   renderer.setSize(w, h);
   composer.setSize(w, h);
   bg.material.uniforms.uAspect.value = aspect;
@@ -282,7 +300,10 @@ resize();
 const clock = new THREE.Clock();
 const tmp = new THREE.Vector3();
 let lastT = 0;
-requestAnimationFrame(() => document.getElementById('veil')?.classList.add('off'));
+const REVEAL = 2.5;   // после первого моргания желешка уплывает, проявляется контент
+const MOVE = 1.3;
+let ready = false, revealed = false;
+const easeInOut = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 
 // Отладка: ?t=2.5 рисует один кадр на заданной секунде и останавливается
 // (для скриншотов на машинах без видеокарты).
@@ -292,6 +313,11 @@ function frame() {
   const t = Number.isFinite(freezeAt) ? freezeAt : clock.getElapsedTime();
   const dt = Math.min(0.05, t - lastT);
   lastT = t;
+
+  if (!ready) { ready = true; window.__loaderDone?.(); }
+  if (!revealed && t >= REVEAL) { revealed = true; document.body.classList.add('is-revealed'); }
+  const place = easeInOut(smooth(REVEAL, REVEAL + MOVE, t));
+  const scrollK = Math.min(1.5, scrollY / innerHeight);
 
   // Появление: фон проступает, затем желешка «выпрыгивает» с пружинкой.
   const appear = elasticOut((t - 0.45) / 1.4);
@@ -338,22 +364,25 @@ function frame() {
 
   // Дыхание, парение, поворот к курсору.
   const breath = Math.sin(t * 2) * 0.016;
-  const s = Math.max(0.0001, appear);
+  const s = Math.max(0.0001, appear) * (1 + (home.s - 1) * place);
   jelly.scale.set(s * (1 + breath + 0.12 * squish), s * (1 - breath - 0.16 * squish), s);
-  jelly.position.y = (calm ? 0 : Math.sin(t * 1.1) * 0.07) - (1 - Math.min(1, appear)) * 0.4;
+  jelly.position.x = home.x * place;
+  jelly.position.y = (calm ? 0 : Math.sin(t * 1.1) * 0.07) - (1 - Math.min(1, appear)) * 0.4
+    + home.y * place + scrollK * viewH * 0.62; // при прокрутке уплывает вверх медленнее текста
   jelly.rotation.y = look.x * 0.45 + (1 - glow) * -0.8;
   jelly.rotation.x = -look.y * 0.28;
   jelly.rotation.z = calm ? 0 : Math.sin(t * 0.7) * 0.05;
 
   // Свечение: ореол дышит, bloom набирает силу вместе с появлением.
   halo.material.opacity = glow * (0.5 + 0.08 * Math.sin(t * 1.6));
+  halo.position.x = jelly.position.x;
   halo.position.y = jelly.position.y;
-  halo.scale.setScalar(5.2 * Math.max(0.2, appear) * (1 + 0.03 * Math.sin(t * 1.6)));
+  halo.scale.setScalar(5.2 * Math.max(0.2, appear) * (1 + (home.s - 1) * place) * (1 + 0.03 * Math.sin(t * 1.6)));
   bloom.strength = 0.25 + 0.4 * glow;
 
   composer.render();
 }
 
-if (Number.isFinite(freezeAt)) { window.__j = { renderer, composer, scene, camera, bg, bloom, frame }; document.getElementById('veil').remove(); nextBlink = Infinity;
+if (Number.isFinite(freezeAt)) { window.__j = { renderer, composer, scene, camera, bg, bloom, frame }; document.body.classList.add('notrans'); nextBlink = Infinity;
   if (new URLSearchParams(location.search).has('blink')) blinkStart = freezeAt - BLINK * 0.45; frame(); document.body.dataset.ready = '1'; }
 else renderer.setAnimationLoop(frame);
