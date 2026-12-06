@@ -97,12 +97,13 @@ function buildEnv() {
   pmrem.dispose();
 }
 
-// ---------- Фон: насыщенный синий с каплями жидкого стекла ----------
-// Как на референсе: не тонкие ленты, а толстые залитые формы — внутри
-// светятся пастельным переливом (голубой → лаванда → розовый), край
-// скруглён объёмом (нормаль из поля расстояния), по краю яркий кант,
-// блик и тонкие внутренние линии, как в толстом стекле. Слева — темно,
-// там текст; внизу слева только мягкое размытое свечение.
+// ---------- Фон: многослойные волны из глубины фона + жидкое стекло ----------
+// Несколько слоёв глубины, как на референсе:
+//  1) основа — глубокий королевский синий с мягкой шёлковой текстурой;
+//  2) атласные волны, вырастающие прямо из цвета фона: с одной стороны отбрасывают
+//     мягкую тень на слой позади, на гребне ловят голубой/кобальтовый свет и снова
+//     растворяются в глубине фона (эффект объёмных слоёв, не плоская картинка);
+//  3) передний план — толстые капли жидкого стекла с переливом, каустиками и бликом.
 // Фон — часть сцены (через текстуру), чтобы стекло желешки его преломляло.
 const bg = new THREE.Mesh(
   new THREE.PlaneGeometry(2, 2),
@@ -113,92 +114,174 @@ const bg = new THREE.Mesh(
     fragmentShader: `
       varying vec2 vUv; uniform float uTime, uAspect, uWide, uLite;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-      vec3 irid(float h){ return 0.5 + 0.5 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67))); }
-
-      // Поля расстояний (>0 — внутри формы). k — номер формы.
-      float field(int k, vec2 p, float t){
-        if (k == 0) {        // большая капля сверху справа: всё выше изогнутой кромки
-          float edge = 0.4 - 0.55 * p.x + 0.1 * sin(p.x * 3.0 + t * 0.55) + 0.04 * sin(p.x * 6.5 - t * 0.4);
-          return p.y - edge;
-        } else if (k == 1) { // волна у нижнего края
-          float edge = -0.3 + 0.12 * sin(p.x * 2.3 + 1.1 + t * 0.5) + 0.05 * sin(p.x * 5.1 - t * 0.35) + 0.1 * p.x;
-          return edge - p.y;
+      float vnoise(vec2 p){
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p){
+        float v = 0.0, a = 0.55;
+        mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+        for (int i = 0; i < 3; i++) {
+          v += a * vnoise(p);
+          p = m * p * 2.02 + vec2(1.7, 3.1);
+          a *= 0.48;
         }
-        // тонкая стеклянная трубка между ними
-        float c = -0.16 + 0.15 * sin(p.x * 2.6 - 0.7 + t * 0.45) + 0.04 * sin(p.x * 6.3 + t * 0.3);
-        return 0.038 * (0.8 + 0.3 * sin(p.x * 1.7 + t * 0.4)) - abs(p.y - c);
+        return v;
+      }
+      // Пастельный перелив строго в палитре референса: ледяной голубой → индиго → сирень → нежно-розовый (без болотно-зелёного).
+      vec3 irid(float h){
+        float u = 0.5 + 0.5 * sin(6.2831 * h);
+        float v = 0.5 + 0.5 * cos(6.2831 * h * 0.7 + 1.1);
+        vec3 cyan = vec3(0.45, 0.86, 1.0);
+        vec3 blue = vec3(0.32, 0.48, 1.0);
+        vec3 rose = vec3(0.95, 0.58, 0.98);
+        return mix(mix(blue, cyan, u), rose, v * 0.68);
       }
 
-      // Капля стекла: цвет и покрытие.
-      vec4 glass(int k, vec2 p, float t, float W, vec3 L, float focus){
+      // Волна, вырастающая прямо из цвета фона:
+      //  d > 0 — тело волны (гребень светится, вглубь плавно сливается с фоном);
+      //  d < 0 — мягкая тень на слой позади, создающая ощущение реальной глубины.
+      vec3 blendFold(vec3 bgCol, float d, vec3 deepCol, vec3 rimCol, float rimW, float bodyW, float shadowW, float tex, float mask){
+        float m = clamp(mask, 0.0, 1.0);
+        if (m < 0.002) return bgCol;
+        // Тень под гребнем на предыдущем слое (ambient occlusion).
+        float sh = exp(-max(-d, 0.0) / shadowW) * step(d, 0.02);
+        vec3 res = bgCol * (1.0 - 0.44 * sh * m);
+        // Тело волны: от яркого шёлкового гребня плавно уходит обратно в цвет фона/глубины.
+        float inBody = smoothstep(-0.006, 0.012, d);
+        float crest = exp(-max(d, 0.0) / rimW);
+        float bodyFade = exp(-max(d, 0.0) / bodyW);
+        float sharpRim = exp(-pow(max(d - 0.004, 0.0) / (rimW * 0.28), 2.0));
+        vec3 waveCol = mix(bgCol, deepCol, 0.72 * bodyFade + 0.18);
+        waveCol += rimCol * (crest * (0.48 + 0.26 * tex) + sharpRim * 0.52);
+        return mix(res, waveCol, inBody * m);
+      }
+
+      // Поля расстояний (>0 — внутри формы жидкого стекла). k — номер формы.
+      float field(int k, vec2 p, float t){
+        if (k == 0) {        // большая капля сверху справа
+          float edge = 0.42 - 0.52 * p.x + 0.095 * sin(p.x * 2.9 + t * 0.55) + 0.038 * sin(p.x * 6.2 - t * 0.4);
+          return p.y - edge;
+        } else if (k == 1) { // передняя волна жидкого стекла снизу справа
+          float edge = -0.30 + 0.115 * sin(p.x * 2.4 + 0.9 + t * 0.48) + 0.045 * sin(p.x * 5.3 - t * 0.35) + 0.14 * p.x;
+          return edge - p.y;
+        }
+        // мягкая внутренняя стеклянная волна-складка за передней каплей (без резкого шва по центру)
+        float edge = -0.14 + 0.14 * sin(p.x * 2.1 - 0.55 + t * 0.42) + 0.04 * sin(p.x * 4.8 + t * 0.3) + 0.08 * p.x;
+        return edge - p.y;
+      }
+
+      // Капля жидкого стекла: скруглённый объём, пастельный перелив, шёлковая текстура внутри.
+      vec4 glass(int k, vec2 p, float t, float W, vec3 L, float focus, float tex){
         float e = 0.0025;
         float d0 = field(k, p, t);
-        if (d0 < -0.01) return vec4(0.0);
+        if (d0 < -0.04) return vec4(0.0);
         vec2 g = vec2(field(k, p + vec2(e, 0.0), t) - field(k, p - vec2(e, 0.0), t),
                       field(k, p + vec2(0.0, e), t) - field(k, p - vec2(0.0, e), t)) / (2.0 * e);
         float gl = max(length(g), 1e-3);
-        float d = d0 / gl;                                   // настоящее расстояние до кромки
-        vec2 dir = g / gl;                                   // внутрь формы
-        // Скруглённый край: высота растёт от кромки и выходит на плато.
+        float d = d0 / gl;
+        vec2 dir = g / gl;
         float u = clamp(d / W, 0.0, 1.0);
         float slope = (1.0 - u) / sqrt(max(1.0 - (1.0 - u) * (1.0 - u), 1e-3));
         vec3 n = normalize(vec3(-dir * min(slope, 6.0) * 0.55, 1.0));
 
         float diff = max(dot(n, L), 0.0);
-        float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), mix(14.0, 60.0, focus));
-        float fres = pow(clamp(1.0 - n.z, 0.0, 1.0), 1.6);
-        // Внутренний перелив: пастельный градиент, медленно перетекает.
-        vec3 tint = irid(p.x * 0.35 + p.y * 0.45 + d * 1.5 + t * 0.07 + float(k) * 0.9);
-        vec3 fill = mix(vec3(0.24, 0.36, 1.0), tint, 0.5) * (0.52 + 0.45 * diff);
-        fill += tint * 0.45 * exp(-d / 0.05);                // светящаяся «толща» вдоль края
-        fill *= 0.85 + 0.3 * smoothstep(0.35, 0.0, d);       // глубже от края — чуть темнее
-        float lines = pow(0.5 + 0.5 * sin(d * 70.0 - t * 1.5), 18.0) * (1.0 - u) * 0.35; // линии у края
+        float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), mix(16.0, 64.0, focus));
+        float fres = pow(clamp(1.0 - n.z, 0.0, 1.0), 1.55);
+        vec3 tint = irid(p.x * 0.35 + p.y * 0.45 + d * 1.55 + tex * 0.22 + t * 0.07 + float(k) * 0.9);
+        vec3 fill = mix(vec3(0.20, 0.34, 0.98), tint, 0.52) * (0.50 + 0.48 * diff);
+        fill += tint * (0.42 + 0.18 * tex) * exp(-d / 0.055); // светящаяся толща у кромки
+        fill *= 0.82 + 0.32 * smoothstep(0.36, 0.0, d);
+        float lines = pow(0.5 + 0.5 * sin(d * 68.0 + tex * 3.5 - t * 1.4), 16.0) * (1.0 - u) * 0.36;
         vec3 col = fill
-                 + fres * mix(vec3(0.7, 0.9, 1.0), tint, 0.5) * 1.5
-                 + spec * vec3(1.0) * 1.3 * focus
-                 + lines * mix(vec3(0.8, 0.9, 1.0), tint, 0.5);
-        float cover = smoothstep(0.0, mix(0.03, 0.004, focus), d) * 0.93;
+                 + fres * mix(vec3(0.72, 0.92, 1.0), tint, 0.48) * 1.55
+                 + spec * vec3(1.0) * 1.35 * focus
+                 + lines * mix(vec3(0.82, 0.92, 1.0), tint, 0.5);
+        float cover = smoothstep(0.0, mix(0.032, 0.0045, focus), d) * 0.93;
         return vec4(col, cover);
       }
 
       void main(){
         vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
-        float t = uTime * 0.16;
+        float t = uTime * 0.15;
         vec3 L = normalize(vec3(-0.4, 0.7, 0.6));
+        float nx = p.x / max(uAspect * 0.5, 0.5); // -1..1 по ширине экрана
 
-        // Основа: насыщенный королевский синий, к левому краю и низу — глубже.
-        float lightF = smoothstep(-0.9, 0.7, p.x * 0.7 + p.y * 0.35);
-        vec3 col = mix(vec3(0.004, 0.009, 0.1), vec3(0.03, 0.07, 0.62), lightF);
+        // Шёлковая многослойная текстура в глубине (на слабых GPU — 1 октава).
+        float silk = uLite > 0.5
+          ? vnoise(p * 3.2 + vec2(t * 0.25, -t * 0.18))
+          : fbm(p * 2.8 + vec2(t * 0.22, -t * 0.15));
+        float fine = uLite > 0.5 ? 0.5 : vnoise(p * 11.0 - vec2(t * 0.35, t * 0.2));
 
-        // Мягкое размытое свечение внизу слева (как на референсе под кнопкой).
-        float gx = p.x + 0.45 * uAspect;
-        float glowLine = exp(-pow((p.y - (-0.5 + 0.55 * gx * gx)) / 0.035, 2.0));
-        col += vec3(0.25, 0.3, 1.0) * 0.55 * glowLine * smoothstep(-0.9, -0.55, p.x / max(uAspect * 0.5, 0.5)) * (1.0 - smoothstep(-0.35, 0.0, p.x));
+        // База: глубокий бархатный синий с мягким объёмным свечением в центре-справа.
+        float lightF = smoothstep(-1.05, 0.75, p.x * 0.65 + p.y * 0.32);
+        vec3 baseDark = vec3(0.006, 0.014, 0.12);
+        vec3 baseBlue = vec3(0.032, 0.088, 0.56);
+        vec3 col = mix(baseDark, baseBlue, lightF);
+        // Мягкая текстура глубины в самом фоне (чтобы фон «дышал» и не был плоским).
+        col *= 0.86 + 0.28 * silk;
+        col += vec3(0.025, 0.07, 0.34) * pow(silk, 2.2) * (0.4 + 0.6 * lightF);
 
-        // Капли стекла. Слева (где текст) их нет; на телефоне нижние приглушены.
-        float right = mix(1.0, smoothstep(-0.35, 0.05, p.x), uWide);
-        float mob = mix(mix(0.1, 1.0, smoothstep(-0.02, 0.22, p.y)), 1.0, uWide); // телефон: текст в нижней половине
+        // --- СЛОЙ 1: дальние атласные волны, начинающиеся прямо из цвета фона ---
+        // 1a) Верхняя левая волна (как на референсе за логотипом): тёмно-синий шёлк.
+        float fTopL = (p.y - (0.30 - 0.24 * nx + 0.055 * sin(p.x * 2.4 + t * 0.45) + 0.025 * silk));
+        col = blendFold(col, fTopL,
+          vec3(0.012, 0.035, 0.26), vec3(0.14, 0.32, 0.88),
+          0.085, 0.26, 0.11, silk, 0.85 * smoothstep(0.35, -0.55, nx));
+
+        // 1b) Глубокая фоновая волна по центру-справа за желешкой.
+        float fMid = (0.04 + 0.18 * sin(p.x * 1.9 - 0.5 + t * 0.38) + 0.06 * silk) - p.y;
+        col = blendFold(col, fMid,
+          vec3(0.018, 0.052, 0.34), vec3(0.16, 0.38, 0.96),
+          0.11, 0.34, 0.14, fine, 0.72 * smoothstep(-0.85, 0.25, nx));
+
+        // 1c) Широкая нижняя левая волна под полем/кнопкой — начинается из тёмного низа,
+        //     ловит яркий голубой/лазурный блик на гребне и уходит обратно в тёмно-синий.
+        float mobLow = mix(0.28, 1.0, uWide);
+        float fBotL = (-0.20 + 0.12 * sin(p.x * 2.1 + 1.45 + t * 0.42) - 0.06 * nx + 0.035 * silk) - p.y;
+        col = blendFold(col, fBotL,
+          vec3(0.010, 0.028, 0.22), vec3(0.26, 0.68, 1.05),
+          0.075, 0.28, 0.13, silk * 0.7 + fine * 0.3, 0.92 * smoothstep(0.45, -0.5, nx) * mobLow);
+
+        // 1d) Нижний тёмный горизонт под карточками (как на референсе в нижней трети)
+        //     + мягкий голубой отблеск снизу слева.
+        float fFloor = (-0.37 + 0.045 * sin(p.x * 1.6 + 0.4 + t * 0.3) + 0.02 * silk) - p.y;
+        col = blendFold(col, fFloor,
+          vec3(0.008, 0.018, 0.15), vec3(0.12, 0.28, 0.78),
+          0.06, 0.22, 0.09, silk, 0.85 * mobLow);
+        col += vec3(0.18, 0.52, 1.05) * 0.34 * exp(-pow((nx + 0.62) / 0.34, 2.0) - pow((p.y + 0.50) / 0.14, 2.0));
+
+        // --- СЛОЙ 2: передний план — объёмные капли жидкого стекла ---
+        float right = mix(1.0, smoothstep(-0.32, 0.08, p.x), uWide);
+        float mob = mix(mix(0.12, 1.0, smoothstep(-0.02, 0.22, p.y)), 1.0, uWide);
         vec4 g;
-        g = glass(2, p, t, 0.03, L, 0.8);  col = mix(col, g.rgb, g.a * right * mob);
-        g = glass(0, p, t, 0.09, L, 1.0);  col = mix(col, g.rgb, g.a);
-        g = glass(1, p, t, 0.08, L, 0.85); col = mix(col, g.rgb, g.a * right * mob);
+        // Мягкая тень под верхней правой каплей для отрыва от фона.
+        float dTopR = field(0, p, t);
+        col *= 1.0 - 0.32 * exp(-max(-dTopR, 0.0) / 0.085) * step(dTopR, 0.01);
+        g = glass(2, p, t, 0.11,  L, 0.55, silk); col = mix(col, g.rgb, g.a * right * mob * 0.48);
+        g = glass(0, p, t, 0.095, L, 1.0,  silk); col = mix(col, g.rgb, g.a);
+        // Мягкая тень под нижней правой стеклянной волной.
+        float dBotR = field(1, p, t);
+        col *= 1.0 - 0.35 * exp(-max(-dBotR, 0.0) / 0.09) * step(dBotR, 0.01) * right * mob;
+        g = glass(1, p, t, 0.085, L, 0.88, silk); col = mix(col, g.rgb, g.a * right * mob);
 
-        // Боке: редкие мягкие огоньки.
+        // Боке: редкие мягкие огоньки в глубине.
         for (int i = 0; i < 6; i++) {
           if (uLite > 0.5) break;
           float fi = float(i);
           vec2 c = vec2(hash(vec2(fi, 1.7)) - 0.5, hash(vec2(fi, 9.1)) - 0.5) * vec2(uAspect, 1.0);
           c += 0.03 * vec2(sin(t * 1.3 + fi), cos(t * 1.1 + fi * 2.0));
           float sz = 0.008 + 0.018 * hash(vec2(fi, 4.4));
-          col += vec3(0.3, 0.45, 1.0) * 0.16 * smoothstep(sz, sz * 0.3, length(p - c));
+          col += vec3(0.32, 0.52, 1.0) * 0.15 * smoothstep(sz, sz * 0.3, length(p - c));
         }
 
-        // Под текстом темнее — для читаемости.
-        col *= mix(mix(0.7, 1.0, smoothstep(-0.5, 0.15, p.y)),
-                   mix(0.55, 1.0, smoothstep(-0.95, 0.05, p.x / max(uAspect * 0.5, 0.5))), uWide);
-        col *= 1.0 - 0.25 * dot(p, p);                     // виньетка
-        col += (hash(vUv * 1024.0 + uTime) - 0.5) / 255.0; // зерно против полос
-        // Страховка: один NaN в фоне через преломление и bloom чернит весь кадр.
+        // Под текстом чуть спокойнее — чтобы заголовок читался без усилий.
+        col *= mix(mix(0.74, 1.0, smoothstep(-0.5, 0.15, p.y)),
+                   mix(0.66, 1.0, smoothstep(-0.95, 0.1, nx)), uWide);
+        col *= 1.0 - 0.22 * dot(p, p);                     // мягкая виньетка
+        col += (hash(vUv * 1024.0 + uTime) - 0.5) * 0.014; // деликатная фактура зерна против полос
         if (any(isnan(col)) || any(isinf(col))) col = vec3(0.02, 0.05, 0.3);
         gl_FragColor = vec4(max(col, 0.0), 1.0);
       }`,
