@@ -80,6 +80,22 @@ canvas.fx { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 6; 
 .loader.is-clear { opacity: 0; }
 .loader.is-gone { visibility: hidden; }
 
+/* Руки на GPU-композиторе (0 нагрузки на Canvas2D): точка опоры точно в кончике указательного пальца. */
+.hands { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
+.hand {
+  position: absolute; display: block; width: 920px; height: 427px;
+  opacity: 0; will-change: transform, opacity; pointer-events: none; user-select: none;
+}
+.hand--left  { left: -848px; top: -166.6px; transform-origin: 848px 166.6px; }
+.hand--right { left: -137px; top: -171.2px; transform-origin: 137px 171.2px; }
+
+/* Лёгкое статичное зерно 35мм поверх лоадера — чистый CSS, 0 мс в JS. */
+.loader::after {
+  content: ''; position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: .055;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: soft-light;
+}
+
 /* ---------- Появление контента: элементы собираются из искр ---------- */
 .top, main { position: relative; z-index: 2; }
 [data-reveal], [data-scroll] {

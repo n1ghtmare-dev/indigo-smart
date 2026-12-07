@@ -23,19 +23,23 @@
 <link rel="preload" as="image" href="hand-left.webp">
 <link rel="preload" as="image" href="hand-right.webp">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200;300;400;500;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
 
 <!-- Экран загрузки: две руки в туманном свете сна тянутся навстречу;
-     руки, дымку, зерно плёнки и вспышку рисует fx.js, проценты влиты в фон. -->
+     руки двигаются на GPU-композиторе, дымку и вспышку рисует fx.js. -->
 <div class="loader" id="loader" aria-live="polite">
   <div class="gauge">
     <div class="gauge__num"><span id="lnum">0</span><sup>%</sup></div>
     <div class="gauge__label" id="llabel">загрузка сцены</div>
   </div>
+  <div class="hands" aria-hidden="true">
+    <img class="hand hand--left" id="hleft" src="hand-left.webp" width="920" height="427" alt="" decoding="async">
+    <img class="hand hand--right" id="hright" src="hand-right.webp" width="920" height="427" alt="" decoding="async">
+  </div>
 </div>
-<script src="fx.js?v=18"></script>
+<script src="fx.js?v=20"></script>
 
 
 <header class="top">

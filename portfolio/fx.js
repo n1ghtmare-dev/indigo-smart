@@ -1,6 +1,6 @@
-// Эффекты поверх сцены (2D-холст):
-//  1) загрузка — «вайб сна»: тёмная силуэтная рука в синей дымке тянется навстречу
-//     светящейся руке из чистого света (35мм-зерно, мягкое гало, редкие пылинки);
+// Эффекты поверх сцены:
+//  1) загрузка — «вайб сна»: две руки на GPU-композиторе плавно плывут навстречу
+//     по мягкой дуге (пружинная инерция + поворот запястий + дымка и пылинки);
 //  2) вспышка — в 100% пальцы касаются, мягкий пересвет пробуждения заливает кадр,
 //     из света проявляется 3D-желешка (jelly.js);
 //  3) сборка — из желешки летят искры к элементам интерфейса,
@@ -16,7 +16,6 @@
 
   // Уровень качества по железу: 0 — слабое, 1 — среднее, 2 — мощное.
   // jelly.js уточнит его по видеокарте и подстроит по реальному FPS.
-  // ?q=low|mid|high — принудительно (для проверки).
   const QUALITY = (() => {
     const forcedName = Q.get('q');
     const forced = ['low', 'mid', 'high'].indexOf(forcedName);
@@ -37,6 +36,8 @@
   const loader = document.getElementById('loader');
   const numEl = document.getElementById('lnum');
   const labelEl = document.getElementById('llabel');
+  const hLeft = document.getElementById('hleft');
+  const hRight = document.getElementById('hright');
 
   const cv = document.createElement('canvas');
   cv.className = 'fx';
@@ -60,6 +61,7 @@
   const lerp = (a, b, u) => a + (b - a) * u;
   const easeOut3 = (x) => 1 - Math.pow(1 - clamp(x), 3);
   const easeInOut3 = (x) => (x = clamp(x), x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const easeInOutSine = (x) => 0.5 - 0.5 * Math.cos(Math.PI * clamp(x));
 
   // Палитра сборки интерфейса (голубой → индиго → розовый, как перелив желешки).
   const STOPS = [[122, 215, 255], [143, 155, 255], [229, 139, 255]];
@@ -69,42 +71,6 @@
   };
   const mixColor = (f) => mixStops(STOPS, f);
   const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-
-  // ---------- Плёночное зерно 35мм (одна лёгкая плитка 128×128) ----------
-  const GRAIN_TILE = (() => {
-    const s = document.createElement('canvas');
-    s.width = s.height = 128;
-    const c = s.getContext('2d');
-    const img = c.createImageData(128, 128);
-    const d = img.data;
-    const r = rng(35035);
-    for (let i = 0; i < d.length; i += 4) {
-      const v = Math.floor(r() * 255);
-      d[i] = v;
-      d[i + 1] = Math.min(255, v + 12);
-      d[i + 2] = Math.min(255, v + 28);
-      d[i + 3] = 255;
-    }
-    c.putImageData(img, 0, 0);
-    return s;
-  })();
-  let grainPat = null;
-  try { grainPat = g.createPattern(GRAIN_TILE, 'repeat'); } catch {}
-
-  function drawFilmGrain(time, alphaMul) {
-    if (!grainPat || alphaMul <= 0.005 || QUALITY.tier === 0) return;
-    // Сдвиг ~16 кадров/с, как живая 35мм-плёнка.
-    const step = calm ? 0 : Math.floor(time * 16);
-    const ox = (step * 47) % 128;
-    const oy = (step * 83) % 128;
-    g.save();
-    g.globalCompositeOperation = 'soft-light';
-    g.globalAlpha = 0.045 * alphaMul;
-    g.translate(-ox, -oy);
-    g.fillStyle = grainPat;
-    g.fillRect(ox, oy, W + 128, H + 128);
-    g.restore();
-  }
 
   // ---------- Спрайт мягкого свечения пылинок ----------
   const SPRITE_MOTE = (() => {
@@ -120,87 +86,84 @@
     return s;
   })();
 
-  // ---------- Реалистичные руки сна (тёмная тень слева + чистый свет справа) ----------
-  const HANDS = {
-    left: {
-      src: 'hand-left.webp',
-      tipX: 0.9217,
-      tipY: 0.3902,
-      img: new Image(),
-      ready: false,
-      readyAt: 0,
-    },
-    right: {
-      src: 'hand-right.webp',
-      tipX: 0.1489,
-      tipY: 0.4009,
-      img: new Image(),
-      ready: false,
-      readyAt: 0,
-    },
-  };
-
-  let renderFrozen = null;
-  for (const key of ['left', 'right']) {
-    const h = HANDS[key];
-    h.img.decoding = 'async';
-    h.img.onload = () => {
-      h.ready = true;
-      h.readyAt = performance.now();
-      if (FROZEN && renderFrozen) renderFrozen();
-    };
-    h.img.src = h.src;
-  }
-
   // Редкие аналоговые пылинки, медленно дрейфующие в синей дымке.
   const dustRand = rng(90911);
-  const DREAM_DUST = Array.from({ length: Math.round(34 * DENSITY) }, () => ({
+  const DREAM_DUST = Array.from({ length: Math.round(28 * DENSITY) }, () => ({
     nx: dustRand(),
     ny: dustRand(),
-    s: 0.7 + dustRand() * 1.4,
-    a: 0.14 + dustRand() * 0.38,
+    s: 0.7 + dustRand() * 1.35,
+    a: 0.14 + dustRand() * 0.36,
     phase: dustRand() * Math.PI * 2,
     freq: 0.35 + dustRand() * 0.85,
     vx: (dustRand() - 0.5) * 6,
     vy: -2 - dustRand() * 5,
   }));
 
-  // ---------- Композиция рук: тёмная сверху-слева, светящаяся снизу-справа ----------
-  function handLayout(p, time) {
+  // Отслеживаем готовность картинок рук для плавного проявления (без рывка).
+  let leftReadyAt = hLeft && hLeft.complete ? performance.now() : 0;
+  let rightReadyAt = hRight && hRight.complete ? performance.now() : 0;
+  if (hLeft && !leftReadyAt) hLeft.addEventListener('load', () => { leftReadyAt = performance.now(); }, { once: true });
+  if (hRight && !rightReadyAt) hRight.addEventListener('load', () => { rightReadyAt = performance.now(); }, { once: true });
+
+  // ---------- Хореография рук: мягкая дуга, поворот запястий, невесомое дыхание ----------
+  function handLayout(p, time, extraScale = 1) {
     const narrow = W < 700;
-    const imgScale = narrow
+    const baseScale = narrow
       ? clamp(W / 1120, 0.30, 0.56)
       : clamp(Math.min(W / 1580, H / 860), 0.48, 0.92);
-    const fxScale = imgScale * 1.8;
-    const maxGap = narrow ? Math.min(W * 0.38, 185) : Math.min(W * 0.30, 320);
-    const prog = clamp(p);
-    const gap = maxGap * Math.pow(1 - prog, 1.08);
-    // Медленное невесомое покачивание, как во сне.
-    const sway = (1 - prog * 0.85) * (calm ? 0 : 1);
-    const lSwayX = Math.sin(time * 0.65) * 4 * sway;
-    const lSwayY = Math.cos(time * 0.52) * 7 * sway;
-    const rSwayX = Math.sin(time * 0.58 + 2.0) * 4 * sway;
-    const rSwayY = Math.cos(time * 0.48 + 1.3) * 7 * sway;
+
+    // Плавная нелинейная кривая сближения: мягкий разгон → невесомое парение →
+    // лёгкое магнитное притяжение в конце перед самым касанием.
+    const u = lerp(easeInOutSine(p), easeInOut3(p), 0.55);
+    const zoom = lerp(0.94, 1.015, u) * extraScale;
+    const imgScale = baseScale * zoom;
+    const fxScale = baseScale * 1.8;
+
+    const maxGap = narrow ? Math.min(W * 0.44, 215) : Math.min(W * 0.35, 380);
+    const gap = maxGap * (1 - u);
+
+    // Дугообразная траектория (sin(u * PI)): руки не едут по линейке, а
+    // мягко всплывают навстречу друг другу, выравнивая кисти к моменту касания.
+    const arc = Math.sin(u * Math.PI);
+    const arcLift = (narrow ? 18 : 30) * arc;
+    const sway = Math.pow(1 - u, 0.75) * (calm ? 0 : 1);
+    const lSwayX = Math.sin(time * 0.62) * 5 * sway;
+    const lSwayY = Math.cos(time * 0.48) * 9 * sway;
+    const rSwayX = Math.sin(time * 0.56 + 2.1) * 5 * sway;
+    const rSwayY = Math.cos(time * 0.45 + 1.3) * 9 * sway;
 
     const meetY = cy + (narrow ? H * 0.04 : H * 0.05);
     const dx = gap * 0.5;
-    // Правая рука мягко поднимается чуть снизу, левая тянется слегка сверху.
-    const dy = gap * 0.14;
+    const dy = gap * 0.19;
 
     return {
       imgScale,
       fxScale,
       gap,
       lx: cx - dx + lSwayX,
-      ly: meetY - dy * 0.35 + lSwayY,
+      ly: meetY - dy * 0.45 - arcLift * 0.55 + lSwayY,
       rx: cx + dx + rSwayX,
-      ry: meetY + dy * 0.65 + rSwayY,
-      lRot: 0.06 + Math.sin(time * 0.45) * 0.02 * sway,
-      rRot: 0.24 + Math.cos(time * 0.42 + 1.1) * 0.02 * sway,
+      ry: meetY + dy * 0.85 - arcLift * 0.35 + rSwayY,
+      // Запястья плавно разворачиваются навстречу друг другу по мере сближения.
+      lRot: lerp(-0.08, 0.05, u) + Math.sin(time * 0.42) * 0.024 * sway,
+      rRot: lerp(0.36, 0.16, u) + Math.cos(time * 0.39 + 1.1) * 0.024 * sway,
     };
   }
 
-  // ---------- Отрисовка сцены сна ----------
+  function applyHandsDOM(lay, alpha, now) {
+    if (hLeft) {
+      const fi = FROZEN ? 1 : (leftReadyAt ? easeOut3((now - leftReadyAt) / 360) : 0);
+      hLeft.style.opacity = String(clamp(alpha * 0.94 * fi));
+      hLeft.style.transform = `translate3d(${lay.lx.toFixed(2)}px,${lay.ly.toFixed(2)}px,0) rotate(${lay.lRot.toFixed(4)}rad) scale(${lay.imgScale.toFixed(4)})`;
+    }
+    if (hRight) {
+      const fi = FROZEN ? 1 : (rightReadyAt ? easeOut3((now - rightReadyAt) / 360) : 0);
+      hRight.style.opacity = String(clamp(alpha * fi));
+      hRight.style.transform = `translate3d(${lay.rx.toFixed(2)}px,${lay.ry.toFixed(2)}px,0) rotate(${lay.rRot.toFixed(4)}rad) scale(${lay.imgScale.toFixed(4)})`;
+    }
+  }
+
+  // ---------- Отрисовка лёгкого свечения и пылинок на холсте ----------
   function drawDreamDust(time, alphaMul) {
     if (alphaMul <= 0.005) return;
     g.save();
@@ -217,63 +180,18 @@
     g.restore();
   }
 
-  function drawHandImage(h, isRight, x, y, rot, imgScale, alpha, flare) {
-    if (!h.ready || alpha <= 0.005) return;
-    const fadeIn = FROZEN ? 1 : clamp((performance.now() - h.readyAt) / 260);
-    const a = alpha * easeOut3(fadeIn);
-    if (a <= 0.005) return;
-    const iw = h.img.naturalWidth || 920;
-    const ih = h.img.naturalHeight || 427;
-
-    g.save();
-    g.translate(x, y);
-    g.rotate(rot);
-    g.scale(imgScale, imgScale);
-
-    if (isRight) {
-      // Светящаяся рука из чистого света: читаемый силуэт пальцев + усиление в момент касания.
-      g.globalCompositeOperation = 'source-over';
-      g.globalAlpha = clamp(a);
-      g.drawImage(h.img, -h.tipX * iw, -h.tipY * ih, iw, ih);
-
-      if (flare > 0.02) {
-        g.globalCompositeOperation = 'lighter';
-        g.globalAlpha = clamp(a * flare * 0.6);
-        g.drawImage(h.img, -h.tipX * iw, -h.tipY * ih, iw, ih);
-      }
-    } else {
-      // Тёмная человеческая рука в синей дымке.
-      g.globalCompositeOperation = 'source-over';
-      g.globalAlpha = clamp(a * 0.94);
-      g.drawImage(h.img, -h.tipX * iw, -h.tipY * ih, iw, ih);
-    }
-    g.restore();
-  }
-
   function drawDreamGlow(lay, p, time, flare) {
     const mx = (lay.lx + lay.rx) * 0.5;
     const my = (lay.ly + lay.ry) * 0.5;
     const sc = lay.fxScale;
-    const breath = calm ? 1 : (0.94 + 0.06 * Math.sin(time * 1.4));
+    const breath = calm ? 1 : (0.95 + 0.05 * Math.sin(time * 1.3));
 
     g.save();
     g.globalCompositeOperation = 'lighter';
 
-    // Широкое мягкое гало от светящейся правой руки, освещающее синий туман и левую руку.
-    const rAura = (230 + p * 85 + flare * 120) * sc * breath;
-    const rxCenter = lay.rx + 70 * lay.imgScale;
-    const ryCenter = lay.ry + 25 * lay.imgScale;
-    const gRight = g.createRadialGradient(rxCenter, ryCenter, 0, rxCenter, ryCenter, rAura);
-    gRight.addColorStop(0, `rgba(210,245,255,${clamp((0.26 + p * 0.14 + flare * 0.35))})`);
-    gRight.addColorStop(0.35, `rgba(115,195,255,${clamp((0.16 + p * 0.10 + flare * 0.2))})`);
-    gRight.addColorStop(0.7, `rgba(55,125,230,${clamp((0.06 + p * 0.05))})`);
-    gRight.addColorStop(1, 'rgba(30,80,190,0)');
-    g.fillStyle = gRight;
-    g.fillRect(rxCenter - rAura, ryCenter - rAura, rAura * 2, rAura * 2);
-
-    // Мягкий ореол на кончике светящегося пальца (не съедает контур).
-    const tipR = (28 + p * 32 + flare * 68) * sc;
-    const tipA = 0.16 + p * 0.24 + flare * 0.5;
+    // Мягкий ореол на кончике светящегося пальца.
+    const tipR = (28 + p * 34 + flare * 70) * sc * breath;
+    const tipA = 0.16 + p * 0.24 + flare * 0.52;
     const gTip = g.createRadialGradient(lay.rx, lay.ry, 0, lay.rx, lay.ry, tipR);
     gTip.addColorStop(0, `rgba(245,253,255,${clamp(tipA)})`);
     gTip.addColorStop(0.32, `rgba(155,222,255,${clamp(tipA * 0.52)})`);
@@ -281,9 +199,9 @@
     g.fillStyle = gTip;
     g.fillRect(lay.rx - tipR, lay.ry - tipR, tipR * 2, tipR * 2);
 
-    // Нежный отсвет на кончике тёмной левой руки (тем сильнее, чем ближе светящаяся рука).
-    const lGlowR = (28 + p * 46) * sc;
-    const lGlowA = (0.06 + Math.pow(p, 1.5) * 0.34 + flare * 0.45);
+    // Нежный отсвет на кончике тёмной левой руки (растёт при сближении).
+    const lGlowR = (26 + p * 44) * sc;
+    const lGlowA = 0.05 + Math.pow(p, 1.6) * 0.34 + flare * 0.45;
     const gLeft = g.createRadialGradient(lay.lx, lay.ly, 0, lay.lx, lay.ly, lGlowR);
     gLeft.addColorStop(0, `rgba(215,245,255,${clamp(lGlowA)})`);
     gLeft.addColorStop(0.45, `rgba(105,185,255,${clamp(lGlowA * 0.45)})`);
@@ -291,10 +209,10 @@
     g.fillStyle = gLeft;
     g.fillRect(lay.lx - lGlowR, lay.ly - lGlowR, lGlowR * 2, lGlowR * 2);
 
-    // Мягкий мостик света / галяция между пальцами по мере сближения (без жёсткой «молнии»).
-    const bridgeK = clamp((p - 0.45) / 0.55) + flare;
+    // Мягкий мостик света / галяция между пальцами перед касанием.
+    const bridgeK = clamp((p - 0.42) / 0.58) + flare;
     if (bridgeK > 0.01) {
-      const br = (36 + bridgeK * 95) * sc;
+      const br = (36 + bridgeK * 98) * sc;
       const bg = g.createRadialGradient(mx, my, 0, mx, my, br);
       bg.addColorStop(0, `rgba(250,254,255,${clamp(bridgeK * 0.65)})`);
       bg.addColorStop(0.3, `rgba(170,228,255,${clamp(bridgeK * 0.36)})`);
@@ -306,13 +224,11 @@
     g.restore();
   }
 
-  function drawLoaderScene(p, time, flare) {
-    const lay = handLayout(p, time);
+  function drawLoaderScene(p, time, now, flare) {
+    const lay = handLayout(p, time, 1);
+    applyHandsDOM(lay, 1, now);
     drawDreamGlow(lay, p, time, flare);
-    drawHandImage(HANDS.left, false, lay.lx, lay.ly, lay.lRot, lay.imgScale, 1, flare);
-    drawHandImage(HANDS.right, true, lay.rx, lay.ry, lay.rRot, lay.imgScale, 1, flare);
     drawDreamDust(time, 1);
-    drawFilmGrain(time, 1);
   }
 
   // ---------- Вспышка пробуждения в 100% ----------
@@ -323,34 +239,28 @@
     v: 180 + burstRand() * 1150,
     life: 0.55 + burstRand() * 0.75,
     s: 1.0 + burstRand() * 2.2,
-    c: mixStops([[245, 253, 255], [160, 225, 255], [135, 175, 255]], burstRand()),
   }));
   const DRAG = 2.1;
   const travel = (v, t, k = DRAG) => v * (1 - Math.exp(-k * t)) / k;
 
-  function drawBurst(b, time) {
+  function drawBurst(b, time, now) {
     const scale = R / 150;
-    const lay = handLayout(1, time);
-    const mx = (lay.lx + lay.rx) * 0.5;
-    const my = (lay.ly + lay.ry) * 0.5;
-
     if (b < FLASH_AT) {
       const k = easeOut3(b / FLASH_AT);
-      drawLoaderScene(1, time, k);
+      drawLoaderScene(1, time, now, k);
       return;
     }
 
     const t = b - FLASH_AT;
-    const fadeHands = Math.exp(-t * 5.2);
-    if (fadeHands > 0.01) {
-      drawHandImage(HANDS.left, false, lay.lx, lay.ly, lay.lRot, lay.imgScale * (1 + t * 0.05), fadeHands, 1);
-      drawHandImage(HANDS.right, true, lay.rx, lay.ry, lay.rRot, lay.imgScale * (1 + t * 0.05), fadeHands, 1);
-    }
+    const lay = handLayout(1, time, 1 + t * 0.055);
+    const mx = (lay.lx + lay.rx) * 0.5;
+    const my = (lay.ly + lay.ry) * 0.5;
+    applyHandsDOM(lay, Math.exp(-t * 5.2), now);
 
     g.save();
     g.globalCompositeOperation = 'lighter';
 
-    // Мягкий плёночный пересвет — белый свет пробуждения заливает кадр и плавно тает.
+    // Мягкий плёночный пересвет пробуждения.
     const fa = t < 0.06 ? t / 0.06 : Math.exp(-(t - 0.06) * 3.4);
     if (fa > 0.003) {
       const fr = Math.max(W, H) * (0.45 + easeOut3(Math.min(1, t / 0.8)) * 0.85);
@@ -384,8 +294,6 @@
     }
     g.globalAlpha = 1;
     g.restore();
-
-    drawFilmGrain(time, Math.exp(-t * 4.5));
   }
   const BURST_END = FLASH_AT + 1.65;
 
@@ -449,13 +357,13 @@
     g.restore();
   }
 
-  // ---------- Прогресс загрузки: всегда плавный ----------
-  const MIN = 2.0, SOFT = (s) => 0.9 * (1 - Math.exp(-s / 1.3));
-  let readyAt = null, shown = 0, startFinal = null;
+  // ---------- Прогресс загрузки: пружинное сглаживание (никаких рывков и «линейности») ----------
+  const MIN = 2.4, SOFT = (s) => 0.88 * easeInOutSine(Math.min(1, s / 2.2));
+  let readyAt = null, shown = 0, vel = 0, startFinal = null;
   function target(s) {
     if (readyAt === null || s < Math.max(readyAt, MIN)) return SOFT(s);
     if (startFinal === null) startFinal = { s, from: SOFT(s) };
-    const k = easeOut3((s - startFinal.s) / 0.75);
+    const k = easeInOut3((s - startFinal.s) / 0.95);
     return startFinal.from + (1 - startFinal.from) * k;
   }
   const LABELS = [[0, 'загрузка сцены'], [0.3, 'шейдеры'], [0.55, 'сборка стекла'], [0.8, 'калибровка глаз'], [1, 'привет']];
@@ -482,15 +390,21 @@
     loader.classList.add('is-burst');
   }
   function loop(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    // Жёсткий потолок dt = 33 мс, чтобы при компиляции шейдеров three.js руки не прыгали рывком.
+    const dt = Math.min(0.033, Math.max(0.001, (now - last) / 1000));
     last = now;
     const elapsed = (now - t0) / 1000;
     g.clearRect(0, 0, W, H);
     if (phase === 'load') {
-      shown += (target(elapsed) - shown) * (1 - Math.exp(-dt * 6.5));
-      if (target(elapsed) >= 1 && shown > 0.996) shown = 1;
+      const tgt = target(elapsed);
+      // Критически демпфированная пружина 2-го порядка: шёлковое ускорение и торможение.
+      const omega = 5.4;
+      const force = (tgt - shown) * (omega * omega) - vel * (2 * omega);
+      vel += force * dt;
+      shown = clamp(shown + vel * dt);
+      if (tgt >= 0.999 && shown > 0.996 && Math.abs(vel) < 0.08) shown = 1;
       setNumber(shown);
-      drawLoaderScene(shown, elapsed, 0);
+      drawLoaderScene(shown, elapsed, now, 0);
       if (shown >= 1) startBurst(now);
     } else if (phase === 'burst') {
       const b = (now - burstStart) / 1000;
@@ -499,7 +413,7 @@
         loader.classList.add('is-clear');
         window.__startIntro ? window.__startIntro() : noGLReveal();
       }
-      drawBurst(b, elapsed);
+      drawBurst(b, elapsed, now);
       if (b > BURST_END) { phase = 'idle'; loader.classList.add('is-gone'); }
     }
     if (asm && phase !== 'load') {
@@ -549,19 +463,16 @@
 
   // ----- Отладочные кадры -----
   document.body.classList.add('notrans');
-  renderFrozen = () => {
-    g.clearRect(0, 0, W, H);
-    if (DBG.loader !== null) {
-      setNumber(DBG.loader);
-      drawLoaderScene(DBG.loader, 2.4, 0);
-    } else if (DBG.burst !== null) {
-      setNumber(1);
-      loader.classList.add('is-burst');
-      if (DBG.burst >= FLASH_AT) loader.classList.add('is-clear');
-      drawBurst(DBG.burst, 2.4);
-    } else {
-      loader.classList.add('is-burst', 'is-clear', 'is-gone');
-    }
-  };
-  renderFrozen();
+  const now = performance.now();
+  if (DBG.loader !== null) {
+    setNumber(DBG.loader);
+    drawLoaderScene(DBG.loader, 2.4, now, 0);
+  } else if (DBG.burst !== null) {
+    setNumber(1);
+    loader.classList.add('is-burst');
+    if (DBG.burst >= FLASH_AT) loader.classList.add('is-clear');
+    drawBurst(DBG.burst, 2.4, now);
+  } else {
+    loader.classList.add('is-burst', 'is-clear', 'is-gone');
+  }
 })();
