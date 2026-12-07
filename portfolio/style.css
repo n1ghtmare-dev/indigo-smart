@@ -6,7 +6,7 @@
   --glass: rgba(10, 16, 70, 0.42); /* плотнее: под стеклом яркие волны, текст должен читаться */
   --grad: linear-gradient(100deg, #7ad7ff 0%, #8f9bff 45%, #e58bff 100%);
   --sans: 'Manrope', system-ui, sans-serif;
-  --display: 'Unbounded', 'Manrope', system-ui, sans-serif;
+  --display: 'Wix Madefor Display', 'Manrope', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, monospace;
   --ease: cubic-bezier(.2, .8, .2, 1);
 }
@@ -150,10 +150,10 @@ main { max-width: 1240px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 48px); }
 .hero { min-height: calc(100vh - 92px); min-height: calc(100dvh - 92px); display: flex; flex-direction: column; justify-content: center; padding: 2vh 0 5vh; }
 .hero__title {
   font-family: var(--display);
-  font-size: clamp(30px, 5.8vw, 90px);
-  line-height: 1.04;
-  letter-spacing: -.035em;
-  font-weight: 600;
+  font-size: clamp(46px, 7.2vw, 108px);
+  line-height: 0.98;
+  letter-spacing: -.04em;
+  font-weight: 800;
   margin: 0 0 26px;
 }
 .hero__sub { font-size: clamp(16px, 1.3vw, 18px); color: var(--dim); max-width: 34ch; margin: 0 0 34px; }
@@ -188,7 +188,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 48px); }
 
 /* ---------- Контакт ---------- */
 .contact { text-align: center; padding-bottom: 6vh; }
-.contact__title { font-family: var(--display); font-size: clamp(32px, 4.4vw, 62px); font-weight: 600; line-height: 1.08; letter-spacing: -.03em; margin: 0 0 32px; }
+.contact__title { font-family: var(--display); font-size: clamp(38px, 5.2vw, 76px); font-weight: 800; line-height: 1.02; letter-spacing: -.035em; margin: 0 0 32px; }
 .foot { text-align: center; color: var(--dim); font: 12px var(--mono); letter-spacing: .1em; padding: 6vh 0 4vh; }
 
 /* ---------- Телефоны: желешка сверху, текст под ней ---------- */
