@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Олег — сайты, которые дышат</title>
+<meta name="description" content="Личное портфолио: сайты, 3D-интерфейсы и расчётные модели. Спокойно, по-живому, с вниманием к деталям.">
+<meta name="theme-color" content="#0e150e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%230e150e'/><path d='M16 6c5 5 5 13 0 20-5-7-5-15 0-20z' fill='%23e9b864'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,600;1,9..144,300;1,9..144,400&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" as="image" href="assets/hero.webp" fetchpriority="high">
+<link rel="stylesheet" href="style.css?v=2">
+</head>
+<body>
+
+<header class="nav">
+  <a class="nav__logo" href="#top" aria-label="На главную">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4c6 6 6 16 0 24-6-8-6-18 0-24z"/><path d="M16 9v19" /></svg>
+    <span>Олег</span>
+  </a>
+  <nav class="nav__links" aria-label="Разделы">
+    <a href="#about">Обо мне</a>
+    <a href="#works">Работы</a>
+    <a href="#path">Подход</a>
+    <a href="#contact">Связаться</a>
+  </nav>
+  <a class="nav__cta" href="#contact">Обсудить проект</a>
+</header>
+
+<main id="top">
+
+  <!-- ГЛАВНЫЙ ЭКРАН: фото на весь экран, заголовок в тёмной левой части леса -->
+  <section class="hero" aria-label="Главный экран">
+    <div class="hero__media" id="heroMedia">
+      <img src="assets/hero.webp" alt="Олег на лесной поляне в лучах вечернего солнца" width="1671" height="941" decoding="async" fetchpriority="high">
+    </div>
+    <canvas class="hero__dust" id="dust" aria-hidden="true"></canvas>
+    <div class="hero__shade" aria-hidden="true"></div>
+
+    <div class="hero__content">
+      <p class="eyebrow reveal">Разработчик · дизайн интерфейсов · 3D</p>
+      <h1 class="hero__title reveal">
+        <span>Делаю сайты,</span>
+        <span>которые <em>дышат</em></span>
+      </h1>
+      <p class="hero__lead reveal">Спокойные, живые интерфейсы без лишнего шума. От идеи до продакшена: дизайн, код, 3D и расчётные модели.</p>
+      <div class="hero__actions reveal">
+        <a class="btn btn--sun" href="#works">Смотреть работы <i aria-hidden="true">↓</i></a>
+        <a class="btn btn--ghost" href="#contact">Написать</a>
+      </div>
+    </div>
+
+    <ul class="hero__strip reveal" aria-label="Коротко">
+      <li><b>12+</b><span>запущенных сайтов</span></li>
+      <li><b>3D</b><span>three.js и WebGL-сцены</span></li>
+      <li><b>∞</b><span>внимание к деталям</span></li>
+    </ul>
+
+    <a class="hero__scroll" href="#about" aria-label="Листать вниз"><span></span></a>
+  </section>
+
+  <!-- ОБО МНЕ: тёплая «бумага», крупная цитата -->
+  <section class="about" id="about">
+    <div class="wrap about__grid">
+      <p class="label reveal">01 — обо мне</p>
+      <div>
+        <h2 class="about__quote reveal">Я верю, что хороший сайт похож на&nbsp;прогулку по&nbsp;лесу: <em>ничего не&nbsp;мешает</em>, а&nbsp;каждая деталь на&nbsp;своём месте.</h2>
+        <div class="about__cols reveal">
+          <p>Проектирую и собираю сайты целиком: от первых набросков до деплоя на сервер. Люблю, когда интерфейс ощущается тактильно: мягкий свет, живая анимация, честная типографика.</p>
+          <p>Работаю с бизнесом и с личными проектами. Лендинги, сложные 3D-сцены на three.js, расчётные модели и плагины. Каждый проект доводится до состояния, когда в нём не хочется ничего менять.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- РАБОТЫ: карточки с арочными превью, как в спокойном журнале -->
+  <section class="works" id="works">
+    <div class="wrap">
+      <div class="works__head">
+        <p class="label reveal">02 — работы</p>
+        <h2 class="h2 reveal">Избранные <em>проекты</em></h2>
+      </div>
+      <div class="works__grid">
+        <a class="work reveal" href="/cosmograph/">
+          <div class="work__img"><img src="/thumbs/cosmograph.webp" alt="Превью CosmoGraph 3D" loading="lazy" decoding="async"></div>
+          <div class="work__meta"><span>Плагин · 2026</span><span>↗</span></div>
+          <h3>CosmoGraph 3D</h3>
+          <p>Хранилище заметок Obsidian как трёхмерная планета знаний.</p>
+        </a>
+        <a class="work reveal" href="/cosmo/">
+          <div class="work__img"><img src="/thumbs/cosmo.webp" alt="Превью Cosmo" loading="lazy" decoding="async"></div>
+          <div class="work__meta"><span>Расчётная модель</span><span>↗</span></div>
+          <h3>Cosmo</h3>
+          <p>Интерактивный план снабжения орбитального топливного узла.</p>
+        </a>
+        <a class="work reveal" href="/portfolio/">
+          <div class="work__img"><img src="/thumbs/portfolio.webp" alt="Превью портфолио с желешкой" loading="lazy" decoding="async"></div>
+          <div class="work__meta"><span>3D · WebGL</span><span>↗</span></div>
+          <h3>Стеклянная желешка</h3>
+          <p>Портфолио «из будущего» с живым персонажем на шейдерах.</p>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ПОДХОД: годичные кольца — этапы работы -->
+  <section class="path" id="path">
+    <div class="wrap path__grid">
+      <div>
+        <p class="label reveal">03 — подход</p>
+        <h2 class="h2 reveal">Растём <em>по&nbsp;кольцам</em></h2>
+        <p class="path__lead reveal">Как дерево: каждый этап ложится поверх предыдущего и делает проект крепче.</p>
+      </div>
+      <ol class="steps">
+        <li class="reveal"><span>I</span><div><h3>Слушаю</h3><p>Разбираюсь в задаче, аудитории и том, что должно остаться в голове у посетителя.</p></div></li>
+        <li class="reveal"><span>II</span><div><h3>Рисую</h3><p>Собираю настроение, референсы и прототип, чтобы мы увидели сайт до кода.</p></div></li>
+        <li class="reveal"><span>III</span><div><h3>Выращиваю</h3><p>Пишу код, анимацию и 3D. Слежу за скоростью на слабых устройствах.</p></div></li>
+        <li class="reveal"><span>IV</span><div><h3>Отпускаю</h3><p>Запускаю, настраиваю деплой и остаюсь рядом, если нужно что-то подрастить.</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- КОНТАКТ: тёмный лес и тёплый свет -->
+  <section class="contact" id="contact">
+    <div class="wrap">
+      <p class="label label--light reveal">04 — связаться</p>
+      <h2 class="contact__title reveal">Давайте сделаем<br>что-то <em>живое</em></h2>
+      <div class="hero__actions reveal">
+        <a class="btn btn--sun" href="https://t.me/mrlinux0" target="_blank" rel="noopener">Написать в Telegram</a>
+        <a class="btn btn--ghost" href="mailto:hello@indigosmart.ru">hello@indigosmart.ru</a>
+      </div>
+    </div>
+    <footer class="foot wrap">
+      <span>© 2026 Олег</span>
+      <a href="/">indigosmart.ru</a>
+    </footer>
+  </section>
+
+</main>
+
+<script src="app.js?v=1" defer></script>
+</body>
+</html>
