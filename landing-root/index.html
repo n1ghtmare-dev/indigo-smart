@@ -338,6 +338,7 @@
       <a class="nav__item" data-route="plans" href="#/plans"><span class="glyph">◷</span>Планы</a>
       <a class="nav__item" data-route="learn" href="#/learn"><span class="glyph">✎</span>Обучение</a>
       <a class="nav__item" data-route="schemes" href="#/schemes"><span class="glyph">▧</span>Схемы</a>
+      <a class="nav__item" data-route="resume" href="#/resume"><span class="glyph">✉</span>Резюме</a>
       <a class="nav__item" data-route="portfolio" href="#/portfolio"><span class="glyph">✦</span>Портфолио</a>
       <a class="nav__item" data-route="projects" href="#/projects"><span class="glyph">◆</span>Проекты</a>
       <a class="nav__item" data-route="landings" href="#/landings"><span class="glyph">❏</span>Лендинги</a>
@@ -376,6 +377,7 @@
       <a class="nav__item" data-route="plans" href="#/plans"><span class="glyph">◷</span>Планы</a>
       <a class="nav__item" data-route="learn" href="#/learn"><span class="glyph">✎</span>Обучение</a>
       <a class="nav__item" data-route="schemes" href="#/schemes"><span class="glyph">▧</span>Схемы</a>
+      <a class="nav__item" data-route="resume" href="#/resume"><span class="glyph">✉</span>Резюме</a>
       <a class="nav__item" data-route="portfolio" href="#/portfolio"><span class="glyph">✦</span>Портфолио</a>
       <a class="nav__item" data-route="projects" href="#/projects"><span class="glyph">◆</span>Проекты</a>
       <a class="nav__item" data-route="landings" href="#/landings"><span class="glyph">❏</span>Лендинги</a>
@@ -408,6 +410,11 @@
           <span class="tile__glyph">▧</span>
           <span class="tile__name">Схемы</span>
           <span class="tile__status">в работе</span>
+        </a>
+        <a class="tile glass" href="#/resume">
+          <span class="tile__glyph">✉</span>
+          <span class="tile__name">Резюме</span>
+          <span class="tile__status">PDF + каталог опыта</span>
         </a>
         <a class="tile glass" href="#/portfolio">
           <span class="tile__glyph">✦</span>
@@ -469,6 +476,12 @@
         <span class="empty-state__title">Раздел в работе</span>
         <span class="empty-state__text">Скоро здесь появятся мои схемы.</span>
       </div>
+    </section>
+
+    <section class="view" id="view-resume" data-view="resume">
+      <h1 class="page-title">Резюме</h1>
+      <p class="page-sub">Резюме Fullstack-разработчика на 2 страницы с PDF и полный каталог опыта и навыков, из которого оно собрано.</p>
+      <div class="cards" id="resumeGrid"></div>
     </section>
 
     <section class="view" id="view-portfolio" data-view="portfolio">
@@ -539,6 +552,13 @@
     { name:"Лендинг — вхожу в проект", category:"В работе", path:"/portfolio3/", thumb:"/thumbs/portfolio3.webp", note:"Строгий, свежий и сочный лендинг-сюжет: при прокрутке я захожу в кадр, сажусь за стол, камера подъезжает — и появляется главное." }
   ];
   document.getElementById("portfolioGrid").innerHTML = PORTFOLIO.map(siteCard).join("");
+
+  /* Резюме: сжатая версия + полный каталог, из которого она собрана. */
+  const RESUME = [
+    { name:"Резюме — Fullstack-разработчик", category:"PDF", path:"/resume/", thumb:"/thumbs/resume.webp", note:"Две страницы A4: ScanFlow, OrdersFlow, экосистема magday.ru и собственные проекты. Кнопка «Скачать PDF» внутри." },
+    { name:"Опыт и навыки — полный каталог", category:"Каталог", path:"/resume/experience.html", thumb:"/thumbs/resume-experience.webp", note:"Все проекты с ролью, вкладом и стеком, фильтр по группам и полная карта навыков. Отсюда собирается резюме под вакансию." }
+  ];
+  document.getElementById("resumeGrid").innerHTML = RESUME.map(siteCard).join("");
 
   const PLANS = [
     {
@@ -638,7 +658,7 @@
   }).join("");
 
   /* ── Routing ── */
-  const ROUTES = ["overview","plans","learn","schemes","portfolio","projects","landings","card"];
+  const ROUTES = ["overview","plans","learn","schemes","resume","portfolio","projects","landings","card"];
   const views = {};
   ROUTES.forEach(r => { views[r] = document.getElementById("view-" + r); });
   const navItems = document.querySelectorAll(".nav__item");

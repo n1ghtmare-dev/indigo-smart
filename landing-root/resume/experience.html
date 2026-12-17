@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Опыт и навыки — Боев Олег</title>
+<meta name="theme-color" content="#0B0D1A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0B0D1A; --fg:#eef0ff; --dim:#aab0d8; --faint:#8d95c6;
+    --glass:rgba(255,255,255,.06); --glass-h:rgba(255,255,255,.09); --border:rgba(255,255,255,.14);
+    --grad:linear-gradient(135deg,#6b8afd,#c06bfd); --accent:#8ea2ff;
+    --ok:#5fd3a0; --wip:#f2c66d; --part:#9fb0ff;
+    --sans:'Manrope',system-ui,sans-serif; --r:14px;
+  }
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    min-height:100vh; color:var(--fg); font-family:var(--sans); font-size:15px; line-height:1.6;
+    background:radial-gradient(130% 100% at 12% -10%, #2a2170 0%, #0B0D1A 58%) fixed, var(--bg);
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:inherit;text-decoration:none}
+  .wrap{max-width:1120px;margin:0 auto;padding:28px 22px 70px}
+  .grad{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .glass{background:var(--glass);border:1px solid var(--border);border-radius:var(--r);backdrop-filter:blur(10px)}
+
+  .top{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:26px}
+  .btn{padding:8px 15px;border-radius:10px;border:1px solid var(--border);background:var(--glass);font-weight:600;font-size:14px}
+  .btn:hover{background:var(--glass-h)}
+  .btn.primary{background:var(--grad);border-color:transparent}
+
+  h1{font-size:clamp(28px,4vw,40px);line-height:1.15;margin:0 0 8px;letter-spacing:-.02em}
+  .sub{color:var(--dim);max-width:760px;margin:0 0 26px}
+  h2{font-size:22px;margin:42px 0 6px;letter-spacing:-.01em}
+  .h2-sub{color:var(--dim);margin:0 0 16px;font-size:14px}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+  .stat{padding:16px 18px}
+  .stat b{display:block;font-size:28px;line-height:1.1}
+  .stat span{color:var(--dim);font-size:13px}
+
+  .skills{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+  .skill{padding:14px 16px}
+  .skill h3{margin:0 0 8px;font-size:14px;color:var(--accent);text-transform:uppercase;letter-spacing:.08em}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:12.5px;padding:3px 9px;border-radius:999px;background:rgba(142,162,255,.12);border:1px solid rgba(142,162,255,.22);color:#dfe4ff}
+  .chip.key{background:rgba(192,107,253,.2);border-color:rgba(192,107,253,.45);color:#fff;font-weight:600}
+
+  .group-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 16px}
+  .gt{cursor:pointer;padding:6px 13px;border-radius:999px;border:1px solid var(--border);background:var(--glass);color:var(--dim);font:600 13px var(--sans)}
+  .gt.is-active{color:#fff;background:var(--grad);border-color:transparent}
+
+  .projects{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+  .proj{padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+  .proj-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+  .proj h3{margin:0;font-size:17px;line-height:1.3}
+  .proj .url{color:var(--accent);font-size:13px;font-weight:600}
+  .badge{flex:none;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .badge.prod{color:var(--ok);background:rgba(95,211,160,.12);border:1px solid rgba(95,211,160,.35)}
+  .badge.wip{color:var(--wip);background:rgba(242,198,109,.12);border:1px solid rgba(242,198,109,.35)}
+  .badge.part{color:var(--part);background:rgba(159,176,255,.12);border:1px solid rgba(159,176,255,.35)}
+  .meta{color:var(--faint);font-size:13px}
+  .proj p{margin:0;color:#dde1fb;font-size:14px}
+  .proj ul{margin:0;padding-left:18px;color:#cfd4f5;font-size:13.5px}
+  .proj li{margin-bottom:3px}
+  .proj .chips{margin-top:auto;padding-top:4px}
+  .proj.is-hidden{display:none}
+
+  .resume-note{padding:18px 20px}
+  .resume-note ol{margin:8px 0 0;padding-left:20px;color:#dde1fb}
+  .resume-note li{margin-bottom:6px}
+  .foot{margin-top:46px;color:var(--faint);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <a class="btn" href="/#/resume">← Хаб</a>
+    <a class="btn" href="./">Резюме (2 стр.)</a>
+    <a class="btn primary" href="Oleg_Boev_Fullstack.pdf" download>Скачать PDF</a>
+  </div>
+
+  <h1>Опыт и навыки <span class="grad">целиком</span></h1>
+  <p class="sub">Полный каталог: все проекты, моя роль в каждом и весь стек, с которым работал.
+    Резюме — сжатая выжимка отсюда; этот каталог — источник правды, когда нужно собрать резюме
+    под конкретную вакансию или подготовиться к собеседованию.</p>
+
+  <div class="stats">
+    <div class="stat glass"><b id="statProd">—</b><span>проектов в продакшне</span></div>
+    <div class="stat glass"><b>3+ года</b><span>коммерческой разработки</span></div>
+    <div class="stat glass"><b>7</b><span>языков: TS, JS, Python, C#, Go, PHP, SQL</span></div>
+    <div class="stat glass"><b id="statSkills">—</b><span>технологий и сервисов</span></div>
+  </div>
+
+  <h2>Навыки</h2>
+  <p class="h2-sub">Выделены ключевые — те, на которых сделаны основные продукты и которые стоит ставить в резюме первыми.</p>
+  <div class="skills" id="skills"></div>
+
+  <h2>Проекты</h2>
+  <p class="h2-sub">Роль указана честно: «автор» — проект мой от начала, «основной разработчик» — делал большую часть, «участие» — отдельные задачи.</p>
+  <div class="group-tabs" id="tabs"></div>
+  <div class="projects" id="projects"></div>
+
+  <h2>Как это собирается в резюме</h2>
+  <div class="resume-note glass">
+    <ol>
+      <li><b>Первая страница — работа в БФС.</b> ScanFlow и OrdersFlow вынесены отдельными блоками: это законченные продукты в проде, где я автор или основной разработчик. Остальное (magday.ru, касса, мониторинг) — по строке.</li>
+      <li><b>Вторая страница — 4 собственных проекта</b> с живыми ссылками: Proxy365, SmartBook, RHelper, Формула Еды. Они показывают самостоятельность и широту стека.</li>
+      <li><b>Не попадают в резюме:</b> прототипы без прода (RateUp, VKFind), личные инструменты (Indi), задачи в чужих проектах (WeSetup) и непрофильный опыт (контент-мейкер). Они остаются здесь — для собеседований и резюме под конкретную вакансию.</li>
+      <li><b>Под вакансию</b> меняется только порядок: на Python-вакансию — ScanFlow, фриланс, FastAPI выше; на Frontend — Next.js, React и витрину magday.ru; на Go — RHelper.</li>
+    </ol>
+  </div>
+
+  <p class="foot">Обновлено: декабрь 2026 · github.com/n1ghtmare-dev · oboev3691@gmail.com</p>
+</div>
+
+<script>
+const SKILLS = [
+  { t:"Языки", key:["TypeScript","JavaScript","Python"], rest:["C#","Go","PHP","SQL","Bash","HTML / CSS"] },
+  { t:"Frontend", key:["React","Next.js","Vite","Tailwind CSS"], rest:["Preact","shadcn/ui","Radix UI","Ant Design","Framer Motion","Recharts","next-intl","PWA","Telegram Mini Apps","SSR / пререндер для SEO"] },
+  { t:"Backend", key:["Node.js","Express","REST API"], rest:["NestJS","Hono","FastAPI","Django REST Framework","aiogram","asyncio","grammY","WebSocket","SSE","очереди и фоновые задачи","cron-планировщики"] },
+  { t:"Базы данных", key:["MySQL / MariaDB","PostgreSQL","Prisma"], rest:["SQLite","mysql2 (чистый SQL)","миграции","проектирование схем","оптимизация запросов","транзакции и ledger-учёт"] },
+  { t:"AI / LLM", key:["Claude API","OCR (Google Vision)","MCP"], rest:["OpenAI","Google Gemini","Tesseract","RAG","prompt caching","Claude Code / Codex в разработке","faster-whisper (речь в текст)","fal.ai"] },
+  { t:"Платежи и фискализация", key:["ЮKassa","Robokassa"], rest:["Telegram Stars (вкл. подписки)","PayKeeper","PaySelection","Crypto Pay","эквайринг Сбер (Pilot)","ККТ АТОЛ (ДТО10)","54-ФЗ / ОФД"] },
+  { t:"Интеграции", key:["1С:УНФ","Telegram Bot API","Яндекс Еда"], rest:["Delivery Club","Яндекс Доставка","Яндекс ОРД","Яндекс Метрика","WooCommerce REST","Google Sheets API","DaData","VK API","RAMM (SMS / WhatsApp)","S3 / Yandex Object Storage","SMTP / IMAP","SMS.ru","Frontol"] },
+  { t:"Desktop и автоматизация", key:["C# / .NET 8"], rest:[".NET Framework 4.8","WinForms","WebView2","Selenium","Playwright","Puppeteer","PyQt6","Tkinter","печать через SumatraPDF","Windows-службы"] },
+  { t:"DevOps и инфраструктура", key:["Linux (Ubuntu)","Nginx","GitHub Actions (CI/CD)"], rest:["Docker","PM2","systemd","FastPanel","Let's Encrypt","SSH / rsync-деплой","Hyper-V","Sentry","кроссплатформенные сборки Go"] },
+  { t:"Безопасность и авторизация", key:["JWT"], rest:["magic-link","вход по SMS-коду","NextAuth / WebAuthn","HMAC-сессии","bcrypt","CSRF-защита","rate limiting","helmet"] },
+  { t:"Качество", key:["Автотесты"], rest:["Vitest","Jest / supertest","node:test","Playwright","smoke-тесты после деплоя","TDD для расчётных модулей"] },
+  { t:"Процессы", key:["Техлид команды из 3 человек"], rest:["сбор требований с бизнеса","декомпозиция задач","код-ревью","выбор стека и архитектуры","Git / GitHub flow"] }
+];
+
+/* group: bfs | own | part | early ; status: prod | wip | part */
+const PROJECTS = [
+  { g:"bfs", name:"ScanFlow", url:"https://scanflow.ru", status:"prod", role:"автор, основной разработчик", period:"мар 2026 — н. в.",
+    what:"Распознавание бумажных накладных и превращение их в документы 1С:УНФ.",
+    did:["Пайплайн: фото → OCR (Google Vision → Claude API → Tesseract) → парсер → сопоставление номенклатуры → MariaDB → 1С","Мобильное приложение: PWA + Android APK для съёмки на складе","98 миграций схемы, автодеплой через GitHub Actions","20–30 накладных в день"],
+    stack:["Node.js","TypeScript","Express 5","MariaDB","Claude API","Google Vision","Tesseract","PWA"] },
+  { g:"bfs", name:"OrdersFlow", url:"https://ordersflow.ru", status:"prod", role:"основной разработчик", period:"апр — ноя 2026",
+    what:"SaaS для ресторанов: автоматический приём заказов Яндекс Еды и Delivery Club, печать на кухню, вызов курьеров.",
+    did:["Личный кабинет: канбан заказов, аналитика, виртуализация больших таблиц","Импорт меню из 3 источников, контроль расхождений, стоп-лист","Автоответы на отзывы через Vendor API, маркировка рекламы через Яндекс ОРД","Лендинг и блог с SEO-пререндером, мост к C#/Selenium-агенту"],
+    stack:["React 19","TypeScript","Express 5","MariaDB","S3","Google Sheets API","Resend","C# / Selenium"] },
+  { g:"bfs", name:"manager.magday.ru — админ-панель", url:"https://manager.magday.ru", status:"prod", role:"разработчик в команде", period:"2026",
+    what:"Внутренняя панель кулинарии: заказы, остатки, производство, сборка, этикетки, рассылки, ИИ-агент.",
+    did:["Прямая синхронизация остатков цеха с 1С, автопроводка поступлений от поставщиков","SMS/WhatsApp-рассылки через RAMM: фолбэк, тихие часы, персональные промокоды","Перенос email- и Telegram-рассылок, 18 шаблонов","Группа Telegram-алертов, ускорение ленты дня параллельными запросами в 1С","Агент печати для Windows"],
+    stack:["React 19","TypeScript","Ant Design","Node.js","Express","MariaDB","1С","Telegram"] },
+  { g:"bfs", name:"magday.ru — витрина и бэкенд", url:"https://magday.ru", status:"prod", role:"разработчик в команде", period:"2026",
+    what:"Интернет-магазин кулинарии: каталог, корзина, оформление, личный кабинет, опт.",
+    did:["История заказов, поиск по каталогу, сохранённые адреса с картой","Доставка ко времени: курьер Яндекса вызывается за 50 минут, заказ до 7 дней вперёд","Весовые порции, остатки комбо, КБЖУ для комбо, сроки годности","QR-промокоды с флаеров, рейтинги отзывов в структурированных данных Google"],
+    stack:["Next.js","React","TypeScript","PHP","WordPress / WooCommerce","MariaDB","Яндекс Доставка","Robokassa"] },
+  { g:"bfs", name:"Касса самообслуживания MagdayPOS", url:"", status:"prod", role:"разработчик", period:"июн — ноя 2026",
+    what:"Киоск самообслуживания для кулинарии: веб-интерфейс в полноэкранном окне, оплата и чек через C#.",
+    did:["Оплата картой/СБП через терминал Сбера, печать чеков на АТОЛ","Блокировка оплаты, если фискальник не готов; восстановление обмена с ОФД","Мониторинг терминала по USB, алерты персоналу в Telegram","~100 заказов в день"],
+    stack:["C#",".NET 8","WinForms","WebView2","Next.js","Telegram"] },
+  { g:"bfs", name:"MonitoringLogger", url:"https://monitor.32beat.com", status:"prod", role:"автор", period:"июл — авг 2026",
+    what:"Мониторинг ботов, сайтов, .exe и Node/Python-процессов на ПК и серверах.",
+    did:["Один экран со статусами, живыми логами и архивом по дням","Агенты подключаются по WebSocket, алерты о падении в Telegram","Прод за nginx + Let's Encrypt, systemd, автодеплой"],
+    stack:["Node.js","WebSocket","systemd","Nginx","Telegram"] },
+  { g:"bfs", name:"YandexEdaPrintAgent", url:"", status:"prod", role:"разработчик в команде", period:"2026",
+    what:"Агент печати чеков заказов Яндекс Еды для кулинарии.",
+    did:["Печать через SumatraPDF, работа как фоновое приложение Windows"],
+    stack:["C#",".NET Framework 4.8","WinForms"] },
+
+  { g:"own", name:"Proxy365", url:"https://proxy365.ru", status:"prod", role:"автор", period:"окт 2026",
+    what:"Telegram-бот и Mini App для продажи прокси.",
+    did:["Оплата Telegram Stars, ЮKassa и криптой; автопродление подписок","Статусы заказа с автовозвратом при сбое выдачи, вебхуки с фолбэком на опрос","Подборщик прокси из 4 вопросов, скидка на первую покупку, напоминания","SEO-сайт и блог в том же процессе, админка и аналитика, тесты"],
+    stack:["Node.js 24","TypeScript","grammY","Hono","Preact","SQLite","ЮKassa"] },
+  { g:"own", name:"SmartBook", url:"https://smart-books.ru", status:"prod", role:"автор", period:"2026",
+    what:"ИИ-конспекты и тесты по загруженным книгам (PDF, EPUB, DOCX, TXT).",
+    did:["Очередь обработки: парсинг → конспект → тест из 10 вопросов","Переключаемые LLM-провайдеры: Gemini, Claude API, Claude Code","Magic-link вход, HMAC-сессии, CSRF, rate limiting","RAG, интервальное повторение, публичные страницы"],
+    stack:["Next.js 15","React 19","Prisma","MySQL","Gemini","Claude API","Tailwind"] },
+  { g:"own", name:"RHelper", url:"", status:"prod", role:"автор", period:"ноя — дек 2026",
+    what:"Удалённое управление компьютерами для ИИ-агентов через MCP.",
+    did:["Агент-служба для Windows/Linux/macOS (amd64/arm64) с исходящим WebSocket","Relay-сервер хранит только SHA-256 хэши секретов; привязка по 6-значному коду","MCP-сервер: команды, скриншоты, клики, передача файлов","Установщики с проверкой sha256, CI на Ubuntu и Windows, релизы по тегам"],
+    stack:["Go","WebSocket","MCP","Nginx","systemd","GitHub Actions"] },
+  { g:"own", name:"Формула Еды", url:"https://formulaedi.ru", status:"prod", role:"разработчик", period:"июл — авг 2026",
+    what:"Сайт заказа готовой еды с программой лояльности.",
+    did:["Вход по SMS-коду, начисление 7% и списание до 25% заказа баллами","Заказ и движение баллов — в одной транзакции, деньги в копейках","Деплой с дампом БД, dry-run по умолчанию и smoke-тестом"],
+    stack:["NestJS","Prisma","MySQL","React","Vite","Tailwind","PayKeeper","SMS.ru"] },
+  { g:"own", name:"RateUp", url:"", status:"wip", role:"автор", period:"2026",
+    what:"Маркетплейс тестирования цифровых продуктов живыми людьми.",
+    did:["Тестировщики работают в Telegram Mini App","Двойная запись в учёте выплат, аудит-лог, 7 уровней тестировщиков","Модерация отчётов, рассылки и напоминания ботом, доменные тесты"],
+    stack:["Next.js 16","PostgreSQL","Prisma","grammY","ЮKassa"] },
+  { g:"own", name:"Indi — личный ИИ-ассистент", url:"", status:"prod", role:"автор", period:"2026",
+    what:"Ассистент в Telegram на базе агента Codex.",
+    did:["Голос: распознавание faster-whisper, ответы через edge-tts","Долгая память, планировщик, навыки (расчёты, черновики КП, почта)","Супервизор откатывает сломанные самоправки"],
+    stack:["Python","asyncio","python-telegram-bot","Codex app-server"] },
+  { g:"own", name:"VKFind", url:"", status:"wip", role:"автор", period:"2026",
+    what:"Поиск клиентов по постам ВКонтакте с классификацией через LLM.",
+    did:["Очередь задач, планировщик и воркер; уведомления в Telegram","Админка: лиды, заметки, сканы, стоп-слова"],
+    stack:["Next.js","Prisma","SQLite","VK API","OpenAI"] },
+
+  { g:"part", name:"WeSetup", url:"https://wesetup.ru", status:"part", role:"участие (10 PR)", period:"ноя 2026",
+    what:"SaaS электронных журналов ХАССП и СанПиН для общепита (веб + Android / iOS).",
+    did:["CRM-почта: IMAP/SMTP со STARTTLS, рабочее место для писем клиентов","Зачисление банковских платежей организациям без email","Скачивание APK в базе знаний, правила картинок для автопостинга"],
+    stack:["Next.js 16","Prisma","PostgreSQL","imapflow","nodemailer"] },
+  { g:"part", name:"TasksFlow", url:"", status:"part", role:"участие", period:"ноя 2026",
+    what:"Ежедневные задачи с оплатой за выполнение, интеграция с WeSetup.",
+    did:["Быстрые разовые задачи"],
+    stack:["React","Express","MySQL"] },
+
+  { g:"early", name:"Telegram-боты для малого бизнеса", url:"", status:"prod", role:"фриланс", period:"июн 2023 — янв 2026",
+    what:"Боты для приёма заказов, уведомлений и клиентской поддержки.",
+    did:["Асинхронная архитектура на aiogram и asyncio","Приём оплат через ЮKassa","PostgreSQL / SQLite, оптимизация запросов","Админ-панели на PyQt6 и Tkinter"],
+    stack:["Python","aiogram","asyncio","PostgreSQL","SQLite","PyQt6"] },
+  { g:"early", name:"Преподаватель программирования", url:"", status:"prod", role:"Яркие дети", period:"сен — дек 2024",
+    what:"Занятия по основам программирования для детей.", did:[], stack:["Python"] },
+  { g:"early", name:"Контент-мейкер", url:"", status:"prod", role:"фриланс", period:"янв — май 2025",
+    what:"Визуальный контент для сети Telegram-каналов о программировании. В резюме не включается.", did:[], stack:["Дизайн"] }
+];
+
+const GROUPS = [
+  { id:"all", t:"Все" }, { id:"bfs", t:"Работа в БФС" }, { id:"own", t:"Собственные проекты" },
+  { id:"part", t:"Участие" }, { id:"early", t:"Ранний опыт" }
+];
+const STATUS = { prod:["prod","в проде"], wip:["wip","прототип"], part:["part","участие"] };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]);
+
+document.getElementById("skills").innerHTML = SKILLS.map(s =>
+  '<div class="skill glass"><h3>' + esc(s.t) + '</h3><div class="chips">' +
+    s.key.map(x => '<span class="chip key">' + esc(x) + '</span>').join("") +
+    s.rest.map(x => '<span class="chip">' + esc(x) + '</span>').join("") +
+  '</div></div>').join("");
+
+document.getElementById("statSkills").textContent =
+  SKILLS.reduce((n, s) => n + s.key.length + s.rest.length, 0) + "+";
+document.getElementById("statProd").textContent =
+  PROJECTS.filter(p => p.status === "prod" && p.g !== "early").length;
+
+document.getElementById("projects").innerHTML = PROJECTS.map(p => {
+  const [cls, label] = STATUS[p.status];
+  const host = p.url ? p.url.replace(/^https?:\/\//, "") : "";
+  return '<article class="proj glass" data-g="' + p.g + '">' +
+    '<div class="proj-top"><div><h3>' + esc(p.name) + '</h3>' +
+      (p.url ? '<a class="url" href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(host) + ' ↗</a>' : '') +
+    '</div><span class="badge ' + cls + '">' + label + '</span></div>' +
+    '<div class="meta">' + esc(p.role) + ' · ' + esc(p.period) + '</div>' +
+    '<p>' + esc(p.what) + '</p>' +
+    (p.did.length ? '<ul>' + p.did.map(d => '<li>' + esc(d) + '</li>').join("") + '</ul>' : '') +
+    '<div class="chips">' + p.stack.map(x => '<span class="chip">' + esc(x) + '</span>').join("") + '</div>' +
+  '</article>';
+}).join("");
+
+const tabs = document.getElementById("tabs");
+tabs.innerHTML = GROUPS.map(g =>
+  '<button class="gt' + (g.id === "all" ? " is-active" : "") + '" data-g="' + g.id + '">' + g.t +
+  ' <span style="opacity:.6">' + (g.id === "all" ? PROJECTS.length : PROJECTS.filter(p => p.g === g.id).length) + '</span></button>'
+).join("");
+tabs.addEventListener("click", e => {
+  const b = e.target.closest(".gt"); if (!b) return;
+  tabs.querySelectorAll(".gt").forEach(x => x.classList.toggle("is-active", x === b));
+  document.querySelectorAll(".proj").forEach(el =>
+    el.classList.toggle("is-hidden", b.dataset.g !== "all" && el.dataset.g !== b.dataset.g));
+});
+</script>
+</body>
+</html>
