@@ -44,7 +44,8 @@
   .stat b{display:block;font-size:28px;line-height:1.1}
   .stat span{color:var(--dim);font-size:13px}
 
-  .skills{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+  .skills{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px}
+  summary{cursor:pointer;color:var(--accent);font-weight:600;margin:18px 0 12px}
   .skill{padding:14px 16px}
   .skill h3{margin:0 0 8px;font-size:14px;color:var(--accent);text-transform:uppercase;letter-spacing:.08em}
   .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -55,7 +56,7 @@
   .gt{cursor:pointer;padding:6px 13px;border-radius:999px;border:1px solid var(--border);background:var(--glass);color:var(--dim);font:600 13px var(--sans)}
   .gt.is-active{color:#fff;background:var(--grad);border-color:transparent}
 
-  .projects{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+  .projects{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:14px}
   .proj{padding:16px 18px;display:flex;flex-direction:column;gap:8px}
   .proj-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
   .proj h3{margin:0;font-size:17px;line-height:1.3}
@@ -71,9 +72,6 @@
   .proj .chips{margin-top:auto;padding-top:4px}
   .proj.is-hidden{display:none}
 
-  .resume-note{padding:18px 20px}
-  .resume-note ol{margin:8px 0 0;padding-left:20px;color:#dde1fb}
-  .resume-note li{margin-bottom:6px}
   .foot{margin-top:46px;color:var(--faint);font-size:13px}
 </style>
 </head>
@@ -82,40 +80,29 @@
 
   <div class="top">
     <a class="btn" href="/#/resume">← Хаб</a>
-    <a class="btn" href="./">Резюме (2 стр.)</a>
+    <a class="btn" href="./">Резюме</a>
     <a class="btn primary" href="Oleg_Boev_Fullstack.pdf" download>Скачать PDF</a>
   </div>
 
   <h1>Опыт и навыки <span class="grad">целиком</span></h1>
-  <p class="sub">Полный каталог: все проекты, моя роль в каждом и весь стек, с которым работал.
-    Резюме — сжатая выжимка отсюда; этот каталог — источник правды, когда нужно собрать резюме
-    под конкретную вакансию или подготовиться к собеседованию.</p>
+  <p class="sub">Моя роль в каждом проекте, задачи и технологии. В резюме вошли проекты по автоматизации торговли, обработке документов и интеграции языковых моделей.</p>
 
   <div class="stats">
     <div class="stat glass"><b id="statProd">—</b><span>проектов в продакшне</span></div>
     <div class="stat glass"><b>3+ года</b><span>коммерческой разработки</span></div>
-    <div class="stat glass"><b>7</b><span>языков: TS, JS, Python, C#, Go, PHP, SQL</span></div>
-    <div class="stat glass"><b id="statSkills">—</b><span>технологий и сервисов</span></div>
+    <div class="stat glass"><b>20–30</b><span>накладных в день в ScanFlow</span></div>
+    <div class="stat glass"><b>~100</b><span>заказов в день на кассе</span></div>
   </div>
 
-  <h2>Навыки</h2>
-  <p class="h2-sub">Выделены ключевые — те, на которых сделаны основные продукты и которые стоит ставить в резюме первыми.</p>
-  <div class="skills" id="skills"></div>
+  <details>
+    <summary>Все технологии по направлениям</summary>
+    <div class="skills" id="skills"></div>
+  </details>
 
   <h2>Проекты</h2>
   <p class="h2-sub">Роль указана честно: «автор» — проект мой от начала, «основной разработчик» — делал большую часть, «участие» — отдельные задачи.</p>
   <div class="group-tabs" id="tabs"></div>
   <div class="projects" id="projects"></div>
-
-  <h2>Как это собирается в резюме</h2>
-  <div class="resume-note glass">
-    <ol>
-      <li><b>Первая страница — работа в БФС.</b> ScanFlow и OrdersFlow вынесены отдельными блоками: это законченные продукты в проде, где я автор или основной разработчик. Остальное (magday.ru, касса, мониторинг) — по строке.</li>
-      <li><b>Вторая страница — 4 собственных проекта</b> с живыми ссылками: Proxy365, SmartBook, RHelper, Формула Еды. Они показывают самостоятельность и широту стека.</li>
-      <li><b>Не попадают в резюме:</b> прототипы без прода (RateUp, VKFind), личные инструменты (Indi), задачи в чужих проектах (WeSetup) и непрофильный опыт (контент-мейкер). Они остаются здесь — для собеседований и резюме под конкретную вакансию.</li>
-      <li><b>Под вакансию</b> меняется только порядок: на Python-вакансию — ScanFlow, фриланс, FastAPI выше; на Frontend — Next.js, React и витрину magday.ru; на Go — RHelper.</li>
-    </ol>
-  </div>
 
   <p class="foot">Обновлено: декабрь 2026 · github.com/n1ghtmare-dev · oboev3691@gmail.com</p>
 </div>
@@ -126,7 +113,7 @@ const SKILLS = [
   { t:"Frontend", key:["React","Next.js","Vite","Tailwind CSS"], rest:["Preact","shadcn/ui","Radix UI","Ant Design","Framer Motion","Recharts","next-intl","PWA","Telegram Mini Apps","SSR / пререндер для SEO"] },
   { t:"Backend", key:["Node.js","Express","REST API"], rest:["NestJS","Hono","FastAPI","Django REST Framework","aiogram","asyncio","grammY","WebSocket","SSE","очереди и фоновые задачи","cron-планировщики"] },
   { t:"Базы данных", key:["MySQL / MariaDB","PostgreSQL","Prisma"], rest:["SQLite","mysql2 (чистый SQL)","миграции","проектирование схем","оптимизация запросов","транзакции и ledger-учёт"] },
-  { t:"AI / LLM", key:["Claude API","OCR (Google Vision)","MCP"], rest:["OpenAI","Google Gemini","Tesseract","RAG","prompt caching","Claude Code / Codex в разработке","faster-whisper (речь в текст)","fal.ai"] },
+  { t:"AI / LLM", key:["Claude API","OCR (Google Vision)","MCP"], rest:["OpenAI","Google Gemini","Tesseract","prompt caching","Claude Code / Codex в разработке","faster-whisper (речь в текст)","fal.ai"] },
   { t:"Платежи и фискализация", key:["ЮKassa","Robokassa"], rest:["Telegram Stars (вкл. подписки)","PayKeeper","PaySelection","Crypto Pay","эквайринг Сбер (Pilot)","ККТ АТОЛ (ДТО10)","54-ФЗ / ОФД"] },
   { t:"Интеграции", key:["1С:УНФ","Telegram Bot API","Яндекс Еда"], rest:["Delivery Club","Яндекс Доставка","Яндекс ОРД","Яндекс Метрика","WooCommerce REST","Google Sheets API","DaData","VK API","RAMM (SMS / WhatsApp)","S3 / Yandex Object Storage","SMTP / IMAP","SMS.ru","Frontol"] },
   { t:"Desktop и автоматизация", key:["C# / .NET 8"], rest:[".NET Framework 4.8","WinForms","WebView2","Selenium","Playwright","Puppeteer","PyQt6","Tkinter","печать через SumatraPDF","Windows-службы"] },
@@ -173,7 +160,7 @@ const PROJECTS = [
     stack:["Node.js 24","TypeScript","grammY","Hono","Preact","SQLite","ЮKassa"] },
   { g:"own", name:"SmartBook", url:"https://smart-books.ru", status:"prod", role:"автор", period:"2026",
     what:"ИИ-конспекты и тесты по загруженным книгам (PDF, EPUB, DOCX, TXT).",
-    did:["Очередь обработки: парсинг → конспект → тест из 10 вопросов","Переключаемые LLM-провайдеры: Gemini, Claude API, Claude Code","Magic-link вход, HMAC-сессии, CSRF, rate limiting","RAG, интервальное повторение, публичные страницы"],
+    did:["Фоновая обработка книг и генерация тестов по запросу пользователя","Выбор модели для обработки книг (Gemini, Claude)","Проверка полноты конспекта и повторные запросы при временных ошибках API","Вход по ссылке из письма, HMAC-сессии и защита от CSRF"],
     stack:["Next.js 15","React 19","Prisma","MySQL","Gemini","Claude API","Tailwind"] },
   { g:"own", name:"RHelper", url:"", status:"prod", role:"автор", period:"ноя — дек 2026",
     what:"Удалённое управление компьютерами для ИИ-агентов через MCP.",
@@ -228,8 +215,6 @@ document.getElementById("skills").innerHTML = SKILLS.map(s =>
     s.rest.map(x => '<span class="chip">' + esc(x) + '</span>').join("") +
   '</div></div>').join("");
 
-document.getElementById("statSkills").textContent =
-  SKILLS.reduce((n, s) => n + s.key.length + s.rest.length, 0) + "+";
 document.getElementById("statProd").textContent =
   PROJECTS.filter(p => p.status === "prod" && p.g !== "early").length;
 

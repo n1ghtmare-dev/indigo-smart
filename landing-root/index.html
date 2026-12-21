@@ -480,7 +480,7 @@
 
     <section class="view" id="view-resume" data-view="resume">
       <h1 class="page-title">Резюме</h1>
-      <p class="page-sub">Резюме Fullstack-разработчика на 2 страницы с PDF и полный каталог опыта и навыков, из которого оно собрано.</p>
+      <p class="page-sub">Fullstack-разработка и AI-интеграции. Резюме на одной странице и подробный каталог проектов.</p>
       <div class="cards" id="resumeGrid"></div>
     </section>
 
@@ -545,8 +545,9 @@
   ];
   document.getElementById("projectsGrid").innerHTML = PROJECTS.map(siteCard).join("");
 
-  /* Сайт-портфолио: отдельный роут /portfolio/, сейчас в работе. */
+  /* Личное портфолио и предыдущие варианты. */
   const PORTFOLIO = [
+    { name:"Олег Боев — Fullstack и AI", category:"Портфолио", path:"/me/", thumb:"/thumbs/me.webp", note:"Автоматизация торговли и доставки, распознавание документов и инструменты для ИИ-агентов. Избранные проекты, опыт и контакты." },
     { name:"Портфолио — прототип", category:"В работе", path:"/portfolio/", thumb:"/thumbs/portfolio.webp", note:"Сайт-портфолио в стиле «из будущего»: на загрузке выпрыгивает стеклянная желешка, светится и моргает, затем проявляются работы и стек." },
     { name:"Портфолио — на природе", category:"В работе", path:"/portfolio2/", thumb:"/thumbs/portfolio2.webp", note:"Личное портфолио в живой природной эстетике: хвойный лес, тёплый солнечный свет, золотая пыль в лучах и спокойная журнальная типографика." },
     { name:"Лендинг — вхожу в проект", category:"В работе", path:"/portfolio3/", thumb:"/thumbs/portfolio3.webp", note:"Строгий, свежий и сочный лендинг-сюжет: при прокрутке я захожу в кадр, сажусь за стол, камера подъезжает — и появляется главное." }
@@ -555,7 +556,7 @@
 
   /* Резюме: сжатая версия + полный каталог, из которого она собрана. */
   const RESUME = [
-    { name:"Резюме — Fullstack-разработчик", category:"PDF", path:"/resume/", thumb:"/thumbs/resume.webp", note:"Две страницы A4: ScanFlow, OrdersFlow, экосистема magday.ru и собственные проекты. Кнопка «Скачать PDF» внутри." },
+    { name:"Fullstack-разработчик (TypeScript, AI/LLM)", category:"PDF", path:"/resume/", thumb:"/thumbs/resume.webp", note:"Как я автоматизировал обработку накладных и приём заказов, подключил LLM и разработал MCP-сервер. Есть версия для печати на одном листе A4." },
     { name:"Опыт и навыки — полный каталог", category:"Каталог", path:"/resume/experience.html", thumb:"/thumbs/resume-experience.webp", note:"Все проекты с ролью, вкладом и стеком, фильтр по группам и полная карта навыков. Отсюда собирается резюме под вакансию." }
   ];
   document.getElementById("resumeGrid").innerHTML = RESUME.map(siteCard).join("");

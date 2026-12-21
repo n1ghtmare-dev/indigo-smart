@@ -1,295 +1,133 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Боев Олег — Fullstack-разработчик</title>
+<title>Олег Боев — Fullstack-разработчик (TypeScript, AI/LLM)</title>
 <style>
   @page { size: A4; margin: 0; }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  :root {
-    --ink: #1a1d24;
-    --muted: #5b6270;
-    --line: #e3e6eb;
-    --accent: #2f5bd3;
-    --chip: #eef2fb;
-  }
-  body {
-    font-family: "Segoe UI", "Inter", Arial, sans-serif;
-    color: var(--ink);
-    font-size: 9.3pt;
-    line-height: 1.38;
-    background: #fff;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-  a { color: inherit; text-decoration: none; }
-
-  /* ── Экранная обёртка (в PDF не попадает) ── */
-  .toolbar { display: none; }
-  @media screen {
-    body { background: #e9ecf2; padding: 64px 0 40px; }
-    .toolbar {
-      display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
-      position: fixed; top: 0; left: 0; right: 0; z-index: 10; padding: 12px;
-      background: rgba(233,236,242,.88); backdrop-filter: blur(8px);
-      font-size: 13px;
-    }
-    .toolbar a {
-      padding: 7px 14px; border-radius: 8px; background: #fff; color: var(--ink);
-      border: 1px solid #d6dbe4; font-weight: 600;
-    }
-    .toolbar a.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-    .page { margin: 0 auto 24px; box-shadow: 0 10px 40px -15px rgba(20,30,60,.35); }
-  }
-  @media screen and (max-width: 820px) {
-    body { padding-top: 70px; }
-    .page { transform-origin: top left; }
-  }
-
-  .page { width: 210mm; height: 297mm; overflow: hidden; padding: 11mm 14mm 9mm; background: #fff;
-          break-after: page; position: relative; }
-  .page:last-of-type { break-after: auto; }
-  .page-num { position: absolute; bottom: 6mm; right: 14mm; color: #a2a8b4; font-size: 8pt; }
-
-  header { display: flex; justify-content: space-between; align-items: flex-end;
-           border-bottom: 2px solid var(--accent); padding-bottom: 8px; margin-bottom: 8px; }
-  h1 { font-size: 23pt; font-weight: 700; letter-spacing: -0.3px; line-height: 1.1; }
-  .role { font-size: 12pt; color: var(--accent); font-weight: 600; margin-top: 3px; }
-  .meta { color: var(--muted); font-size: 9pt; margin-top: 3px; }
-  .contacts { text-align: right; font-size: 9.2pt; line-height: 1.6; }
-  .contacts b { font-weight: 600; }
-
-  h2 { font-size: 10.3pt; text-transform: uppercase; letter-spacing: 1.2px; color: var(--accent);
-       font-weight: 700; margin: 10px 0 5px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
-
-  .summary strong { font-weight: 600; }
-
-  .skills { display: grid; grid-template-columns: 104px 1fr; row-gap: 2px; column-gap: 10px; }
-  .skills dt { color: var(--muted); font-weight: 600; font-size: 8.9pt; padding-top: 1px; }
-
-  .job { margin-bottom: 8px; }
-  .job-head { display: flex; justify-content: space-between; align-items: baseline; }
-  .job-title { font-size: 10.5pt; font-weight: 700; }
-  .job-period { color: var(--muted); font-size: 9pt; white-space: nowrap; }
-  .job-company { font-size: 9.5pt; font-weight: 600; margin-top: 1px; }
-  .job-company span { font-weight: 400; color: var(--muted); }
-  .job-desc { color: var(--muted); font-size: 9pt; font-style: italic; margin: 1px 0 4px; }
-
-  ul { padding-left: 15px; }
-  li { margin-bottom: 2px; }
+  * { box-sizing: border-box; margin: 0; }
+  :root { --ink: #19253a; --muted: #4a5b71; --accent: #1854b2; --line: #d3deec; }
+  body { color: var(--ink); font: 11pt/1.44 "Segoe UI", Arial, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  nav { display: none; }
+  main { width: 100%; max-width: 210mm; margin: auto; padding: 12mm 15mm; background: white; }
+  header, .job { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  header { align-items: center; padding-bottom: 14px; border-bottom: 2px solid var(--accent); }
+  h1 { font-size: 24pt; letter-spacing: -.5px; line-height: 1.15; }
+  .role { color: var(--accent); font-size: 12.5pt; font-weight: 600; margin: 5px 0; }
+  .meta, .period, .contact { color: var(--muted); font-size: 9.8pt; }
+  .contact { text-align: right; line-height: 1.65; }
+  .contact a { display: block; white-space: nowrap; }
+  .contact a:first-child { color: var(--ink); font-weight: 600; }
+  .summary { margin: 13px 0; }
+  h2 { font-size: 10pt; font-weight: 700; color: var(--accent); text-transform: uppercase;
+       letter-spacing: 1.1px; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin: 16px 0 7px; }
+  h3 { font-size: 11.6pt; }
+  .job { margin: 11px 0 4px; }
+  .period { white-space: nowrap; }
+  ul { padding-left: 18px; }
+  li { margin-top: 6px; padding-left: 2px; }
   li::marker { color: var(--accent); }
-  li strong { font-weight: 600; }
-
-  .proj { margin: 5px 0 6px; padding: 5px 9px 6px; background: var(--chip);
-          border-left: 3px solid var(--accent); border-radius: 0 4px 4px 0; }
-  .proj-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-  .proj-name { font-weight: 700; font-size: 9.9pt; }
-  .proj-name a { color: var(--accent); font-weight: 600; font-size: 9pt; }
-  .proj-role { color: var(--muted); font-size: 8.6pt; white-space: nowrap; }
-  .proj-stack { color: var(--accent); font-size: 8.5pt; font-weight: 600; margin-top: 2px; }
-  .proj ul { margin-top: 2px; }
-
-  .side { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
-  .card { margin-bottom: 7px; }
-  .card-name { font-weight: 700; font-size: 9.7pt; }
-  .card-name a { color: var(--accent); font-weight: 600; font-size: 8.8pt; }
-  .card-text { font-size: 9pt; }
-  .card-stack { color: var(--accent); font-size: 8.4pt; font-weight: 600; margin-top: 1px; }
-
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
-  .edu-item { margin-bottom: 5px; }
-  .edu-item b { font-weight: 600; }
-  .edu-item div { color: var(--muted); font-size: 9pt; }
+  strong { font-weight: 650; }
+  section p + p { margin-top: 6px; }
+  .skills strong { display: inline-block; min-width: 115px; }
+  .education { font-size: 10pt; }
+  .education p + p { margin-top: 3px; }
+  @media screen {
+    body { background: #e9eef5; padding-bottom: 32px; }
+    nav { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 14px 8px; }
+    nav a { font-size: 14px; font-weight: 600; padding: 9px 14px; border-radius: 8px; background: white; }
+    nav .primary { color: white; background: var(--accent); }
+    main { box-shadow: 0 8px 30px #13284914; min-height: 297mm; }
+  }
+  @media screen and (max-width: 760px) {
+    body { font-size: 16px; padding: 0; }
+    main { min-height: auto; padding: 24px clamp(16px, 5vw, 36px); }
+    header, .job { display: block; }
+    .contact { text-align: left; margin-top: 10px; }
+    .meta, .period, .contact, .education { font-size: 14px; }
+    .period { display: block; margin-top: 3px; }
+    nav a { padding-inline: 10px; }
+    h2 { margin-top: 24px; }
+  }
 </style>
 </head>
 <body>
-
-<nav class="toolbar">
+<nav aria-label="Резюме">
   <a href="/#/resume">← Хаб</a>
   <a class="primary" href="Oleg_Boev_Fullstack.pdf" download>Скачать PDF</a>
-  <a href="experience.html">Опыт и навыки целиком</a>
+  <a href="experience.html">Все проекты</a>
 </nav>
-
-<!-- ═════════════ Страница 1 ═════════════ -->
-<div class="page">
-
+<main>
   <header>
     <div>
-      <h1>Боев Олег</h1>
-      <div class="role">Fullstack-разработчик · TypeScript / Node.js / React / Python</div>
-      <div class="meta">Москва / Королёв · удалённо или гибрид · полная занятость</div>
+      <h1>Олег Боев</h1>
+      <p class="role">Fullstack-разработчик (TypeScript, AI/LLM)</p>
+      <p class="meta">Москва и Королёв · удалённо или гибрид · полная занятость</p>
     </div>
-    <div class="contacts">
-      <div><b>+7 993 917-32-79</b></div>
-      <div><a href="mailto:oboev3691@gmail.com">oboev3691@gmail.com</a></div>
-      <div><a href="https://github.com/n1ghtmare-dev">github.com/n1ghtmare-dev</a></div>
+    <div class="contact">
+      <a href="tel:+79939173279">+7 993 917-32-79</a>
+      <a href="mailto:oboev3691@gmail.com">oboev3691@gmail.com</a>
+      <a href="https://github.com/n1ghtmare-dev">github.com/n1ghtmare-dev</a>
     </div>
   </header>
 
-  <section>
-    <h2>О себе</h2>
-    <p class="summary">
-      Fullstack-разработчик с <strong>3+ годами коммерческой разработки</strong>. Довожу продукты от идеи до продакшна:
-      веб-сервисы и SaaS, интеграции с <strong>1С</strong>, платёжными системами и сервисами доставки, внедрение <strong>LLM</strong>
-      в бизнес-процессы. Автор нескольких работающих продуктов — <strong>ScanFlow, OrdersFlow, Proxy365</strong>.
-      Есть опыт технического лидерства в небольшой команде. В работе активно использую ИИ-инструменты разработки.
-    </p>
-  </section>
-
-  <section>
-    <h2>Навыки</h2>
-    <dl class="skills">
-      <dt>Языки</dt>          <dd>TypeScript, JavaScript, Python, C#, Go, PHP, SQL</dd>
-      <dt>Frontend</dt>       <dd>React, Next.js, Vite, Tailwind CSS, shadcn/ui, Ant Design, PWA</dd>
-      <dt>Backend</dt>        <dd>Node.js, Express, NestJS, Hono, FastAPI, Django REST Framework, REST API, WebSocket, SSE</dd>
-      <dt>Базы данных</dt>    <dd>MySQL / MariaDB, PostgreSQL, SQLite, Prisma — миграции, проектирование схем</dd>
-      <dt>AI / LLM</dt>       <dd>Claude API, OpenAI, Gemini, Google Vision OCR, MCP, RAG</dd>
-      <dt>Интеграции</dt>     <dd>1С:УНФ, ЮKassa, Robokassa, Telegram Bot API и Mini Apps, Яндекс Еда, Яндекс Доставка, WooCommerce, Google Sheets API</dd>
-      <dt>DevOps</dt>         <dd>Linux, Nginx, Docker, GitHub Actions (CI/CD), PM2, systemd, FastPanel</dd>
-    </dl>
-  </section>
+  <p class="summary">Больше трёх лет в коммерческой разработке. Разрабатываю REST API на Node.js и интерфейсы
+    на React. В БФС внедрил распознавание накладных с помощью LLM. Теперь кладовщик фотографирует
+    накладную, а сервис создаёт документ поступления в 1С.</p>
 
   <section>
     <h2>Опыт работы</h2>
+    <div class="job">
+      <h3>БФС · Fullstack-разработчик, техлид</h3>
+      <span class="period">Февраль 2026 — настоящее время</span>
+    </div>
+    <p>В команде из трёх человек выбираю архитектуру, ставлю задачи и провожу ревью кода.</p>
+    <ul>
+      <li><strong><a href="https://scanflow.ru">ScanFlow</a>.</strong> Разработал сервис, который обрабатывает <strong>20–30 накладных в день</strong>.
+        Сделал мобильное приложение для съёмки документов на складе. Подключил OCR и Claude API для распознавания
+        позиций и реализовал сопоставление товаров со справочником 1С:УНФ.</li>
+      <li>Перед отправкой в 1С сервис ищет дубли и сверяет сумму строк с итогом накладной.
+        Для проверки новой модели ScanFlow сравнивает реквизиты и позиции с эталоном.</li>
+      <li><strong><a href="https://ordersflow.ru">OrdersFlow</a>.</strong> Автоматизировал приём заказов из Яндекс Еды и Delivery Club,
+        печать на кухне и вызов курьера. Разработал серверную часть на Node.js с MariaDB и кабинет на React
+        с доской заказов и сверкой меню из трёх источников.</li>
+      <li><strong>Касса самообслуживания.</strong> Подключил банковский терминал и фискальный регистратор.
+        Предусмотрел блокировку оплаты, если касса не готова выдать чек. Через кассу проходит <strong>около 100 заказов в день</strong>.</li>
+    </ul>
 
     <div class="job">
-      <div class="job-head">
-        <div class="job-title">Fullstack-разработчик / техлид (команда из 3 человек)</div>
-        <div class="job-period">Фев 2026 — н. в.</div>
-      </div>
-      <div class="job-company">БФС <span>· Королёв · magday.ru</span></div>
-      <div class="job-desc">Кулинария с собственным производством готовой еды: розничный магазин и оптовые поставки</div>
-
-      <div class="proj">
-        <div class="proj-head">
-          <div class="proj-name">ScanFlow — распознавание накладных в 1С <a href="https://scanflow.ru">scanflow.ru</a></div>
-          <div class="proj-role">автор, основной разработчик</div>
-        </div>
-        <ul>
-          <li>Сервис превращает фото бумажных накладных в документы 1С:УНФ: OCR (Google Vision → Claude API → Tesseract),
-              парсер, сопоставление номенклатуры, отправка в 1С. Обрабатывает 20–30 накладных в день.</li>
-          <li>Веб-интерфейс и мобильное приложение (PWA + Android APK) для съёмки документов на складе.</li>
-        </ul>
-        <div class="proj-stack">Node.js · TypeScript · Express 5 · MariaDB · Claude API · Google Vision · GitHub Actions</div>
-      </div>
-
-      <div class="proj">
-        <div class="proj-head">
-          <div class="proj-name">OrdersFlow — SaaS для ресторанов на доставке <a href="https://ordersflow.ru">ordersflow.ru</a></div>
-          <div class="proj-role">основной разработчик</div>
-        </div>
-        <ul>
-          <li>Автоматический приём заказов Яндекс Еды и Delivery Club, печать на кухню, вызов курьеров.</li>
-          <li>Личный кабинет: канбан заказов, аналитика, импорт меню из 3 источников, автоответы на отзывы,
-              маркировка рекламы через ОРД; лендинг и блог с SEO-пререндером.</li>
-        </ul>
-        <div class="proj-stack">React 19 · TypeScript · Express 5 · MariaDB · S3 · Google Sheets API · C# / Selenium-мост</div>
-      </div>
-
-      <ul>
-        <li><strong>Экосистема magday.ru</strong> — витрина (Next.js), бэкенд на WooCommerce (PHP) и админ-панель
-            manager.magday.ru (React, Node.js): синхронизация остатков и поступлений с 1С, доставка ко времени
-            через Яндекс Доставку, SMS/WhatsApp- и email-рассылки с персональными промокодами, Telegram-алерты.</li>
-        <li><strong>Касса самообслуживания</strong> (C# / .NET 8, WebView2, Next.js): ~100 заказов в день,
-            включая подключение банковского терминала и фискального регистратора.</li>
-        <li><strong>MonitoringLogger</strong> — мониторинг ботов, сайтов и сервисов: статусы, живые логи, архив
-            и алерты в Telegram (Node.js, WebSocket, systemd).</li>
-        <li>Выбор стека и архитектуры, постановка задач команде, код-ревью, CI/CD на GitHub Actions;
-            администрирование серверов (Ubuntu, Nginx, FastPanel, Hyper-V).</li>
-      </ul>
+      <h3>Фриланс · Python-разработчик</h3>
+      <span class="period">Июнь 2023 — январь 2026</span>
     </div>
-  </section>
-
-  <span class="page-num">1 / 2</span>
-</div>
-
-<!-- ═════════════ Страница 2 ═════════════ -->
-<div class="page">
-
-  <section>
-    <h2 style="margin-top:0">Собственные проекты</h2>
-    <div class="side">
-      <div>
-        <div class="card">
-          <div class="card-name">Proxy365 <a href="https://proxy365.ru">proxy365.ru</a></div>
-          <div class="card-text">Telegram-бот и Mini App для продажи прокси: оплата Telegram Stars, ЮKassa и криптой,
-            автопродление подписок, автовозврат при сбое выдачи, SEO-сайт и блог в том же процессе.</div>
-          <div class="card-stack">Node.js 24 · TypeScript · grammY · Hono · Preact · SQLite</div>
-        </div>
-        <div class="card">
-          <div class="card-name">SmartBook <a href="https://smart-books.ru">smart-books.ru</a></div>
-          <div class="card-text">ИИ-конспекты и тесты по загруженным книгам (PDF, EPUB, DOCX): очередь обработки,
-            выбор LLM-провайдера в админке, magic-link авторизация, защита CSRF и rate limiting.</div>
-          <div class="card-stack">Next.js 15 · React 19 · Prisma · MySQL · Gemini · Claude API</div>
-        </div>
-      </div>
-      <div>
-        <div class="card">
-          <div class="card-name">RHelper</div>
-          <div class="card-text">Удалённое управление компьютерами для ИИ-агентов через MCP: агенты под Windows,
-            Linux и macOS, WebSocket-relay, привязка устройств по 6-значному коду, CI-сборка релизов.</div>
-          <div class="card-stack">Go · WebSocket · MCP · Nginx · systemd · GitHub Actions</div>
-        </div>
-        <div class="card">
-          <div class="card-name">Формула Еды <a href="https://formulaedi.ru">formulaedi.ru</a></div>
-          <div class="card-text">Сайт заказа готовой еды с программой лояльности: вход по SMS-коду, начисление
-            и списание баллов в одной транзакции, онлайн-оплата, деплой с бэкапом БД и smoke-тестом.</div>
-          <div class="card-stack">NestJS · Prisma · MySQL · React · Vite · PayKeeper</div>
-        </div>
-      </div>
-    </div>
+    <p>Разрабатывал Telegram-ботов на Python и aiogram для приёма заказов и поддержки клиентов.
+      Подключал оплату через ЮKassa, проектировал схемы PostgreSQL и оптимизировал SQL-запросы.</p>
   </section>
 
   <section>
-    <h2>Предыдущий опыт</h2>
+    <h2>Собственные проекты</h2>
+    <p><strong><a href="https://smart-books.ru">SmartBook</a>.</strong> Создал сервис на Next.js для конспектов и тестов по книгам.
+      Подключил Gemini и Claude. Сервис проверяет полноту ответов и повторяет запросы при сбоях API.</p>
+    <p><strong>RHelper.</strong> Написал на Go MCP-сервер и агенты для Windows, Linux и macOS.
+      Через них ИИ-ассистент может выполнять команды, получать снимки экрана и передавать файлы по WebSocket.</p>
+  </section>
 
-    <div class="job">
-      <div class="job-head">
-        <div class="job-title">Python-разработчик</div>
-        <div class="job-period">Июн 2023 — Янв 2026</div>
-      </div>
-      <div class="job-company">Фриланс <span>· удалённо</span></div>
-      <ul>
-        <li>Telegram-боты для малого бизнеса: приём заказов, уведомления, клиентская поддержка.</li>
-        <li>Асинхронная архитектура на aiogram и asyncio, приём оплат через ЮKassa.</li>
-        <li>PostgreSQL для нагруженных проектов, SQLite для небольших; оптимизация запросов и схем БД.</li>
-        <li>Десктопные админ-панели на PyQt6 и Tkinter для управления ботами и статистики.</li>
-      </ul>
-    </div>
-
-    <div class="job">
-      <div class="job-head">
-        <div class="job-title">Преподаватель программирования</div>
-        <div class="job-period">Сен 2024 — Дек 2024</div>
-      </div>
-      <div class="job-company">Яркие дети</div>
-      <ul><li>Вёл занятия по основам программирования для детей.</li></ul>
+  <section>
+    <h2>Ключевые навыки</h2>
+    <div class="skills">
+      <p><strong>Разработка</strong> TypeScript · Node.js · React · Next.js · Python · REST API · PostgreSQL · MariaDB</p>
+      <p><strong>AI-интеграции</strong> LLM · Claude API · OCR · MCP</p>
     </div>
   </section>
 
-  <div class="two">
-    <section>
-      <h2>Образование</h2>
-      <div class="edu-item"><b>Московский международный университет</b>
-        <div>Прикладная информатика в бизнесе · 2030</div></div>
-      <div class="edu-item"><b>МКАГ</b>
-        <div>Информационные системы и программирование · 2026</div></div>
-      <div class="edu-item"><b>Колледж Современных Технологий</b>
-        <div>Оператор ЭВМ · 2022</div></div>
-    </section>
-    <section>
-      <h2>Дополнительно</h2>
-      <div class="edu-item"><b>Достижения</b>
-        <div>Призёр Московского конкурса «Разработка отечественного ПО под Linux»; участник хакатонов</div></div>
-      <div class="edu-item"><b>Прочее</b>
-        <div>Гражданство РФ · права категории B · готов к редким командировкам</div></div>
-    </section>
-  </div>
-
-  <span class="page-num">2 / 2</span>
-</div>
-
+  <section class="education">
+    <h2>Образование</h2>
+    <p><strong>Московский международный университет</strong> · Прикладная информатика в бизнесе · выпуск в 2030 году</p>
+    <p><strong>МКАГ</strong> · Информационные системы и программирование · 2026</p>
+  </section>
+</main>
 </body>
 </html>
