@@ -70,6 +70,15 @@ jobs:
             else pm2 start server.mjs --name stick-server --node-args='--env-file=.env' --max-memory-restart 300M >/dev/null && pm2 save >/dev/null; fi
             sleep 12; pm2 logs stick-server --lines 15 --nostream"
 
+      - name: Network check
+        run: |
+          ssh site 'for u in https://api.telegram.org/ https://acme-v02.api.letsencrypt.org/directory https://api.github.com/ https://api.cloudflare.com/; do
+              for v in 4 6; do printf "%s v%s " "$u" $v; curl -$v -s -o /dev/null -m 8 -w "%{http_code} %{time_connect}
+" "$u" || echo "fail $?"; done; done
+            d=/var/www/indigosmart/data/www/indigosmart.ru/.well-known/acme-challenge; mkdir -p $d; echo probe > $d/probe; ls -la $d | tail -3; tail -5 ~/.pm2/logs/stick-server-error.log; tail -5 ~/.pm2/logs/stick-server-out.log'
+          curl -s -m 10 -w ' %{http_code}
+' http://indigosmart.ru/.well-known/acme-challenge/probe | tail -c 200
+
       - name: Smoke test
         run: |
           for i in 1 2 3 4 5 6; do
