@@ -122,7 +122,6 @@ jobs:
         env:
           TARGETS: ${{ steps.targets.outputs.list }}
           MEDIA_KEY: ${{ secrets.MEDIA_KEY }}
-          MEDIA_CREDS: ${{ secrets.MEDIA_CREDS }}
         run: |
           set -eo pipefail
           # -c: сравнение по контрольной сумме — checkout даёт всем файлам свежий
@@ -141,12 +140,13 @@ jobs:
           done
 
           # Медийное пространство: репозиторий публичный, поэтому в нём только
-          # зашифрованный архив. Расшифровка идёт здесь, доступы берутся из секретов.
+          # зашифрованный архив, расшифровка идёт здесь. Доступы внутри закрыты ещё
+          # и своим паролем, одного кода панели для них мало.
           # Каталог закрыт кодом панели (/plans/). В обход кода nginx отдаёт
           # .js .css .zip .txt .pdf и картинки, их для закрытых данных не использовать.
           if printf ' %s ' "$TARGETS" | grep -q ' root '; then
             echo "::group::media-space -> /plans/media/"
-            if [ -n "$MEDIA_KEY" ] && [ -n "$MEDIA_CREDS" ]; then
+            if [ -n "$MEDIA_KEY" ]; then
               m=$(mktemp -d)
               openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in media-space/pack.enc -pass env:MEDIA_KEY | tar -xzf - -C "$m"
               [ -s "$m/media/index.html" ]
@@ -154,7 +154,7 @@ jobs:
               $RSYNC --delete "$m/media/" "site:$SITE_ROOT/plans/media/"
               rm -rf "$m"
             else
-              echo "::error::Нет секретов MEDIA_KEY или MEDIA_CREDS"; exit 1
+              echo "::error::Нет секрета MEDIA_KEY"; exit 1
             fi
             echo "::endgroup::"
           fi
