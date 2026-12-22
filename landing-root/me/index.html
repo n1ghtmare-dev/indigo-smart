@@ -3,140 +3,280 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f7f8">
+  <meta name="theme-color" content="#eef0f3">
   <meta name="robots" content="noindex, nofollow">
-  <title>Олег Боев — Fullstack-разработчик и AI-инженер</title>
-  <meta name="description" content="Разрабатываю веб-сервисы и внедряю ИИ. Автоматизация торговли и доставки, обработка документов и инструменты для ИИ-агентов.">
+  <title>Олег Боев — fullstack-разработчик и AI-инженер</title>
+  <meta name="description" content="Делаю сервисы, которые снимают с людей ручную работу: разбирают накладные, принимают заказы из доставки, пробивают чеки на кассе.">
   <link rel="icon" href="assets/mark.svg">
+  <link rel="preload" href="assets/onest-cyr.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
-  <script defer src="app.js"></script>
+  <script>
+    /* Сцену показываем только там, где она пойдёт; остальным — картинка stack.webp */
+    (function (root) {
+      root.classList.add('js');
+      try {
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches &&
+            !(navigator.connection && navigator.connection.saveData) &&
+            document.createElement('canvas').getContext('webgl2')) root.classList.add('gl');
+      } catch (e) {}
+    })(document.documentElement);
+  </script>
+  <script type="module" src="app.js"></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
-  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10"/></symbol>
   <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
-  <symbol id="git" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.79-.25.79-.56v-2.16c-3.23.7-3.91-1.37-3.91-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.06-.72.08-.71.08-.71 1.17.08 1.78 1.2 1.78 1.2 1.04 1.77 2.71 1.26 3.38.96.1-.75.41-1.26.74-1.55-2.58-.3-5.29-1.29-5.29-5.73 0-1.27.45-2.3 1.2-3.12-.12-.3-.52-1.48.12-3.08 0 0 .98-.31 3.2 1.19a11 11 0 0 1 5.83 0c2.22-1.5 3.19-1.19 3.19-1.19.64 1.6.24 2.78.12 3.08a4.5 4.5 0 0 1 1.2 3.12c0 4.45-2.72 5.43-5.3 5.72.42.36.79 1.07.79 2.15v3.19c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16c-1 0-1-1-1-2V6q0-3 3-3h8q2 0 2 2"/></symbol>
+  <symbol id="burger" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></symbol>
+  <symbol id="logo" viewBox="0 0 66 32">
+    <path stroke="none" fill="currentColor" fill-rule="evenodd" d="M16 0a16 16 0 1 1 0 32 16 16 0 1 1 0-32m0 7.3a8.7 8.7 0 1 0 0 17.4 8.7 8.7 0 1 0 0-17.4"/>
+    <path stroke="none" fill="currentColor" fill-rule="evenodd" d="M33 1h13c11 0 13 10 7 14 8 4 5 16-6 16H33zm7 6.4v5.5h6c4.3 0 4.3-5.5 0-5.5zm0 11.4v5.8h7c4.2 0 4.2-5.8 0-5.8z"/>
+    <path stroke="none" fill="var(--dot)" d="M59 24h7v7h-7z"/>
+  </symbol>
 </svg>
-<header class="wrap bar">
-  <a class="brand" href="#top" aria-label="Олег Боев, наверх"><img src="assets/mark.svg" width="62" height="32" alt=""></a>
-  <nav id="menu" aria-label="Основное меню">
+
+<canvas id="scene" aria-hidden="true"></canvas>
+
+<header class="bar" data-tone="light">
+  <a class="brand" href="#top" aria-label="Олег Боев, наверх"><svg><use href="#logo"/></svg></a>
+  <nav id="menu" popover aria-label="Основное меню">
     <a href="#projects">Проекты</a><a href="#about">Опыт</a><a href="#contact">Контакты</a>
   </nav>
-  <div class="tools">
-    <a class="pill resume" href="../resume/Oleg_Boev_Fullstack.pdf" download>Резюме <svg><use href="#download"/></svg></a>
-    <button class="toggle" type="button" aria-label="Меню" aria-controls="menu" aria-expanded="false"><span></span><span></span></button>
-  </div>
+  <a class="pill resume" href="../resume/Oleg_Boev_Fullstack.pdf" download>Резюме <svg><use href="#download"/></svg></a>
+  <button class="burger" type="button" popovertarget="menu" aria-label="Меню"><svg><use href="#burger"/></svg></button>
 </header>
-<main class="wrap">
-  <section class="intro" aria-labelledby="name">
-    <div class="copy">
-      <p class="role">Fullstack developer <span>/</span> AI engineer</p>
-      <h1 id="name">Олег Боев</h1>
-      <p class="lead">Техлид в БФС. Разрабатываю веб-сервисы и инструменты на базе языковых моделей.</p>
+
+<main>
+  <section class="hero stop" data-tone="light" aria-labelledby="name">
+    <img class="still" src="assets/stack.webp" width="1100" height="1100" alt="" loading="lazy">
+    <p class="lead">Fullstack-разработчик и&nbsp;<span class="nb">AI-инженер</span>. Делаю сервисы, которые снимают с&nbsp;людей ручную работу.</p>
+    <div class="now">
+      <p>Сейчас мои программы разбирают накладные на&nbsp;складе, принимают заказы из&nbsp;доставки и&nbsp;пробивают чеки на&nbsp;кассе.</p>
       <div class="actions">
-        <a class="pill dark" href="#contact">Связаться <svg><use href="#arrow"/></svg></a>
-        <a class="github" href="https://github.com/n1ghtmare-dev" target="_blank" rel="noopener"><svg><use href="#git"/></svg>GitHub</a>
+        <a class="pill solid" href="#contact">Написать мне</a>
+        <a class="link" href="https://github.com/n1ghtmare-dev" target="_blank" rel="noopener">GitHub <svg><use href="#arrow"/></svg></a>
       </div>
     </div>
-    <div class="drawing" aria-hidden="true">
-      <img src="assets/assembly.webp" width="1254" height="1254" fetchpriority="high" alt="">
-    </div>
+    <h1 id="name"><span>Олег</span> <span>Боев</span></h1>
   </section>
-  <section id="projects" class="section">
-    <div class="heading">
-      <h2>Избранные проекты</h2>
-      <div class="switch" role="group" aria-label="Вид проектов">
-        <button type="button" aria-pressed="true" aria-label="Плитка" title="Плитка" data-layout="grid"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="2" y="2" width="8.5" height="8.5" rx="2"/><rect x="13.5" y="2" width="8.5" height="8.5" rx="2"/><rect x="2" y="13.5" width="8.5" height="8.5" rx="2"/><rect x="13.5" y="13.5" width="8.5" height="8.5" rx="2"/></svg></button>
-        <button type="button" aria-pressed="false" aria-label="Список" title="Список" data-layout="list"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+
+  <section class="tour" data-tone="light" aria-labelledby="tour-title">
+    <div class="layer stop">
+      <div>
+        <h2 id="tour-title">Беру задачу целиком</h2>
+        <p>Процесс заработает, только когда сойдутся все слои. Поэтому берусь за&nbsp;каждый: от&nbsp;кнопки на&nbsp;экране до&nbsp;провода к&nbsp;кассе.</p>
       </div>
     </div>
-    <div class="projects" data-mode="grid">
-      <article class="scan">
-        <button class="cover" type="button" aria-haspopup="dialog">
-          <span class="art"></span>
-          <span class="info"><strong>ScanFlow</strong><span>Из фото в 1С · <span class="range">20–30</span> накладных в день</span></span>
-          <span class="go"><svg><use href="#arrow"/></svg></span>
-        </button>
-        <template>
-          <p>На складе каждый день принимают <span class="range">20–30</span> накладных. Задача — по фотографии накладной найти в справочнике 1С каждый товар, даже если поставщик называет его по-своему.</p>
-          <p>Разработал мобильное приложение для съёмки документов и сервис распознавания. Он находит товары в 1С, проверяет дубли и сверяет сумму строк с итогом. После проверки сервис создаёт документ поступления в 1С:УНФ.</p>
-          <p class="stack">TypeScript · Node.js · Claude API · Google Vision</p>
-          <a class="pill dark" href="https://scanflow.ru" target="_blank" rel="noopener">scanflow.ru <svg><use href="#arrow"/></svg></a>
-        </template>
-      </article>
-      <article class="orders">
-        <button class="cover" type="button" aria-haspopup="dialog">
-          <span class="art"></span>
-          <span class="info"><strong>OrdersFlow</strong><span>Заказы из двух служб доставки в одном кабинете</span></span>
-          <span class="go"><svg><use href="#arrow"/></svg></span>
-        </button>
-        <template>
-          <p>Заказы из Яндекс Еды и Delivery Club приходят на одну доску. Кухня получает распечатку, а сотрудник видит, какие блюда готовят и когда вызывать курьера.</p>
-          <p>Как основной разработчик я связал приём заказов, печать и вызов курьеров. В личном кабинете сделал импорт меню из трёх источников с проверкой расхождений.</p>
-          <p class="stack">React · TypeScript · Express · MariaDB</p>
-          <a class="pill dark" href="https://ordersflow.ru" target="_blank" rel="noopener">ordersflow.ru <svg><use href="#arrow"/></svg></a>
-        </template>
-      </article>
-      <article class="book">
-        <button class="cover" type="button" aria-haspopup="dialog">
-          <span class="art"></span>
-          <span class="info"><strong>SmartBook</strong><span>Конспекты и тесты по книгам</span></span>
-          <span class="go"><svg><use href="#arrow"/></svg></span>
-        </button>
-        <template>
-          <p>Сервис готовит конспект загруженной книги. Читатель выбирает объём конспекта и при желании создаёт тест по материалу.</p>
-          <p>Спроектировал и разработал сервис. Вынес обработку книг в фоновую очередь и добавил проверку ответов модели. Если API временно недоступен, сервис сам повторяет запрос.</p>
-          <p class="stack">Next.js · MySQL · Gemini · Claude API</p>
-          <a class="pill dark" href="https://smart-books.ru" target="_blank" rel="noopener">smart-books.ru <svg><use href="#arrow"/></svg></a>
-        </template>
-      </article>
-      <article class="helper">
-        <button class="cover" type="button" aria-haspopup="dialog">
-          <span class="art"></span>
-          <span class="info"><strong>RHelper</strong><span>Управление компьютерами через MCP</span></span>
-          <span class="go"><svg><use href="#arrow"/></svg></span>
-        </button>
-        <template>
-          <p>Личный проект для работы с несколькими компьютерами. Подключаю компьютер по коду, и ИИ-ассистент может получать снимки экрана, передавать файлы и выполнять команды.</p>
-          <p>Написал MCP-сервер, сервер-посредник и приложения для Windows, Linux и macOS. Настроил автоматическую сборку релизов под разные платформы.</p>
-          <p class="stack">Go · MCP · WebSocket · GitHub Actions</p>
-        </template>
-      </article>
+    <div class="layer stop">
+      <div>
+        <h3>Экран, за&nbsp;которым работают весь день</h3>
+        <p>Доска заказов для ресторана, съёмка накладных на&nbsp;складе, касса самообслуживания. Главное здесь&nbsp;— чтобы никто не&nbsp;искал нужную кнопку.</p>
+        <p class="tools">React, Next.js, TypeScript</p>
+      </div>
     </div>
+    <div class="layer stop">
+      <div>
+        <h3>Сервер, где всё происходит само</h3>
+        <p>Принимает заказ из&nbsp;службы доставки, отправляет чек на&nbsp;кухню, вызывает курьера. Долгие задачи уходят в&nbsp;фоновую очередь и&nbsp;не&nbsp;тормозят остальное.</p>
+        <p class="tools">Node.js, Express, Go, Python</p>
+      </div>
+    </div>
+    <div class="layer stop">
+      <div>
+        <h3>Модель читает, код проверяет</h3>
+        <p>Языковая модель распознаёт накладную, но&nbsp;может ошибиться. Поэтому сервис сам ищет дубли и&nbsp;сверяет сумму строк с&nbsp;итогом, прежде чем отправить документ в&nbsp;1С.</p>
+        <p class="tools">Claude API, Gemini, Google Vision, MCP</p>
+      </div>
+    </div>
+    <div class="layer stop">
+      <div>
+        <h3>База, которую не&nbsp;страшно менять</h3>
+        <p>Процессы меняются, и&nbsp;база меняется вместе с&nbsp;ними. В&nbsp;ScanFlow уже 98&nbsp;миграций: каждое изменение схемы записано и&nbsp;повторяется на&nbsp;любом сервере.</p>
+        <p class="tools">PostgreSQL, MariaDB, Prisma</p>
+      </div>
+    </div>
+    <div class="layer stop">
+      <div>
+        <h3>Провода к&nbsp;настоящему миру</h3>
+        <p>1С, банковский терминал, фискальный регистратор, принтер на&nbsp;кухне. У&nbsp;каждого свой протокол, и&nbsp;все должны сработать, пока покупатель стоит у&nbsp;кассы.</p>
+        <p class="tools">1С:УНФ, эквайринг, ККТ, ЮKassa</p>
+      </div>
+    </div>
+    <div class="dive stop" aria-hidden="true"></div>
   </section>
-  <section id="about" class="section two">
-    <div class="about">
-      <h2>Опыт</h2>
-      <a class="text-link" href="../resume/index.html">Полное резюме <svg><use href="#arrow"/></svg></a>
-    </div>
-    <div class="history">
-      <div>
-        <p class="period">Февраль 2026 — настоящее время</p>
-        <h3>БФС · Fullstack-разработчик, техлид</h3>
-        <p>Отвечаю за архитектуру сервисов, распределяю задачи и провожу ревью кода. Разрабатываю API на Node.js и интерфейсы на React.</p>
-        <p>Для кассы самообслуживания подключил банковский терминал и фискальный регистратор. Через кассу проходит около 100 заказов в день.</p>
+
+  <section class="scan" id="projects" data-tone="dark" aria-labelledby="scan-title">
+    <h2 id="scan-title">Фотография накладной становится документом в&nbsp;1С</h2>
+    <div class="scan-body">
+      <div class="text">
+        <p>Поставщик пишет «Сыр&nbsp;Росс. 50%», а&nbsp;в&nbsp;1С этот товар называется «Сыр Российский 50%, кг». ScanFlow находит такие пары, ищет дубли и&nbsp;сверяет суммы. Через него проходит <span class="nb">20–30</span>&nbsp;накладных в&nbsp;день.</p>
+        <p>Я&nbsp;автор и&nbsp;основной разработчик: сделал приложение для съёмки, распознавание, сопоставление товаров и&nbsp;обмен с&nbsp;1С.</p>
+        <p class="tools">TypeScript, Node.js, MariaDB, Claude API, Google Vision</p>
+        <a class="pill" href="https://scanflow.ru" target="_blank" rel="noopener">scanflow.ru <svg><use href="#arrow"/></svg></a>
       </div>
-      <div>
-        <p class="period">Июнь 2023 — январь 2026</p>
-        <h3>Фриланс · Python-разработчик</h3>
-        <p>Создавал Telegram-ботов для приёма заказов и поддержки клиентов. Подключал оплату через ЮKassa и проектировал базы данных в PostgreSQL.</p>
+      <div class="compare" data-demo="scan">
+        <div class="sheet paper" aria-hidden="true">
+          <p class="sheet-top"><span>Товарная накладная № 1184</span><span>ООО «Молочный двор»</span></p>
+          <table>
+            <tr><th>Товар</th><th>Кол.</th><th>Сумма</th></tr>
+            <tr><td>Сыр Росс. 50% брус</td><td>12,4</td><td>7 936,00</td></tr>
+            <tr><td>Масло сл. 82,5 180г</td><td>40</td><td>6 740,00</td></tr>
+            <tr><td>Мол. пит. 3,2 т/п 1л</td><td>60</td><td>4 440,00</td></tr>
+            <tr><td>Смет. 20% вед. 5кг</td><td>4</td><td>4 600,00</td></tr>
+            <tr><td>Твор. 9% вес.</td><td>8,5</td><td>3 332,00</td></tr>
+            <tr class="sum"><td>Всего по накладной</td><td></td><td>27 048,00</td></tr>
+          </table>
+          <svg class="stamp" viewBox="0 0 120 120"><defs><path id="ring" d="M60 60m-43 0a43 43 0 1 1 86 0a43 43 0 1 1-86 0"/></defs><circle cx="60" cy="60" r="56"/><circle cx="60" cy="60" r="35"/><text><textPath href="#ring">МОЛОЧНЫЙ ДВОР · ДЛЯ ДОКУМЕНТОВ ·</textPath></text><path class="sign" d="M14 78c16-34 26-38 23-14s14-22 20-12-8 22 6 10 12-14 20-6 14 0 24-6"/></svg>
+        </div>
+        <div class="sheet doc" aria-hidden="true">
+          <p class="sheet-top"><span>Приходная накладная</span><span>Молочный двор ООО</span></p>
+          <table>
+            <tr><th>Номенклатура 1С</th><th>Кол.</th><th>Сумма</th></tr>
+            <tr><td>Сыр Российский 50%, кг<small>Сыр Росс. 50% брус</small></td><td>12,4</td><td>7 936,00</td></tr>
+            <tr><td>Масло сливочное 180 г<small>Масло сл. 82,5 180г</small></td><td>40</td><td>6 740,00</td></tr>
+            <tr><td>Молоко 3,2%, 1 л<small>Мол. пит. 3,2 т/п 1л</small></td><td>60</td><td>4 440,00</td></tr>
+            <tr><td>Сметана 20%, 5 кг<small>Смет. 20% вед. 5кг</small></td><td>4</td><td>4 600,00</td></tr>
+            <tr><td>Творог 9%, весовой<small>Твор. 9% вес.</small></td><td>8,5</td><td>3 332,00</td></tr>
+            <tr class="sum"><td><svg><use href="#check"/></svg>Сумма сошлась</td><td></td><td>27 048,00</td></tr>
+          </table>
+        </div>
+        <i class="beam" aria-hidden="true"></i>
+        <input type="range" min="0" max="100" value="75" aria-label="Граница между бумажной накладной и документом в 1С">
       </div>
     </div>
+    <p class="note">Потяните границу. Здесь и&nbsp;дальше на&nbsp;странице упрощённые копии интерфейсов с&nbsp;вымышленными данными.</p>
+  </section>
+
+  <div class="works">
+    <article class="work orders" data-tone="light">
+      <div class="in">
+        <div class="text">
+          <h2>Две службы доставки на&nbsp;одной доске</h2>
+          <p>OrdersFlow принимает заказы из&nbsp;Яндекс Еды и&nbsp;Delivery Club, печатает чек на&nbsp;кухне и&nbsp;вызывает курьера. Меню собирается из&nbsp;трёх источников, и&nbsp;сервис показывает, где они расходятся.</p>
+          <p>Я&nbsp;основной разработчик: сделал кабинет ресторана и&nbsp;серверную часть.</p>
+          <p class="tools">React, TypeScript, Express, MariaDB</p>
+          <a class="pill" href="https://ordersflow.ru" target="_blank" rel="noopener">ordersflow.ru <svg><use href="#arrow"/></svg></a>
+        </div>
+        <div class="demo board" data-demo="orders">
+          <div class="lanes">
+            <section><h3>Принят</h3><ul></ul></section>
+            <section><h3>Готовится</h3><ul></ul></section>
+            <section><h3>У&nbsp;курьера</h3><ul></ul></section>
+          </div>
+          <div class="kitchen">
+            <button class="pill solid" type="button">Новый заказ</button>
+            <div class="printer" aria-hidden="true"><span>Кухня</span><div class="slot"><div class="ticket"></div></div></div>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <article class="work till" data-tone="light">
+      <div class="in">
+        <div class="text">
+          <h2>Касса не&nbsp;возьмёт деньги, если не&nbsp;может выдать чек</h2>
+          <p>Подключил к&nbsp;кассе самообслуживания банковский терминал и&nbsp;фискальный регистратор. Когда регистратор не&nbsp;готов, оплата заблокирована. Через кассу проходит около 100&nbsp;заказов в&nbsp;день.</p>
+          <p class="tools">Эквайринг, ККТ АТОЛ, <span class="nb">54-ФЗ</span></p>
+        </div>
+        <div class="demo kiosk" data-demo="till">
+          <div class="screen">
+            <ul>
+              <li><span>Сырники со&nbsp;сметаной</span><b>320 ₽</b></li>
+              <li><span>Борщ</span><b>240 ₽</b></li>
+              <li><span>Морс клюквенный</span><b>80 ₽</b></li>
+            </ul>
+            <p class="total"><span>Итого</span><b>640 ₽</b></p>
+            <button class="pay" type="button"><svg><use href="#lock"/></svg><span>Оплатить картой</span></button>
+            <p class="state" role="status"></p>
+          </div>
+          <div class="device">
+            <label class="toggle"><input type="checkbox" role="switch" checked><i></i><span>Регистратор готов</span></label>
+            <div class="slot" aria-hidden="true"><div class="ticket"><b>Кассовый чек</b><span>Сырники <i>320,00</i></span><span>Борщ <i>240,00</i></span><span>Морс <i>80,00</i></span><b>Итог <i>640,00</i></b></div></div>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <article class="work book" data-tone="light">
+      <div class="in">
+        <div class="text">
+          <h2>Конспект той длины, на&nbsp;которую есть время</h2>
+          <p>В&nbsp;SmartBook загружаешь книгу, выбираешь объём конспекта и&nbsp;проходишь тест, чтобы проверить себя. Сервис следит, чтобы модель ничего не&nbsp;пропустила, и&nbsp;повторяет запрос, если API не&nbsp;отвечает.</p>
+          <p>Мой проект целиком, от&nbsp;идеи до&nbsp;сервера.</p>
+          <p class="tools">Next.js, Prisma, MySQL, Gemini, Claude API</p>
+          <a class="pill" href="https://smart-books.ru" target="_blank" rel="noopener">smart-books.ru <svg><use href="#arrow"/></svg></a>
+        </div>
+        <div class="demo page" data-demo="book">
+          <p class="book-title"><b>Капитанская дочка</b><span>А.&nbsp;С.&nbsp;Пушкин</span></p>
+          <fieldset class="lengths"><legend>Объём конспекта</legend>
+            <label><input type="radio" name="length" value="0"><span>Минута</span></label>
+            <label><input type="radio" name="length" value="1" checked><span>Пять минут</span></label>
+            <label><input type="radio" name="length" value="2"><span>Подробно</span></label>
+          </fieldset>
+          <div class="summary" aria-live="polite">
+            <p>Молодой офицер Гринёв едет служить в&nbsp;дальнюю крепость. По&nbsp;дороге он&nbsp;дарит незнакомцу заячий тулуп, и&nbsp;этот подарок потом спасает ему жизнь.</p>
+            <p data-from="1">Незнакомцем оказывается Пугачёв. Он&nbsp;берёт крепость, казнит коменданта, но&nbsp;Гринёва узнаёт и&nbsp;отпускает. Маша, дочь коменданта, остаётся в&nbsp;руках Швабрина, и&nbsp;Гринёв едет за&nbsp;помощью к&nbsp;самому Пугачёву.</p>
+            <p data-from="2">После подавления бунта Швабрин доносит на&nbsp;Гринёва, и&nbsp;того судят как изменника. Он&nbsp;молчит, чтобы не&nbsp;впутывать Машу. Она сама едет в&nbsp;Петербург, встречает в&nbsp;саду императрицу и&nbsp;добивается помилования.</p>
+          </div>
+          <fieldset class="quiz"><legend>Почему Пугачёв пощадил Гринёва?</legend>
+            <button type="button">За выкуп</button><button type="button" data-right>За тулуп</button><button type="button">За письмо</button>
+            <span role="status"></span>
+          </fieldset>
+        </div>
+      </div>
+    </article>
+
+    <article class="work helper" data-tone="dark">
+      <div class="in">
+        <div class="text">
+          <h2>Ассистент, который сам садится за&nbsp;компьютер</h2>
+          <p>RHelper подключает компьютер по&nbsp;шестизначному коду. После этого <span class="nb">ИИ-ассистент</span> выполняет на&nbsp;нём команды, видит экран и&nbsp;передаёт файлы.</p>
+          <p>Сам написал MCP-сервер, посредника и&nbsp;агентов для трёх систем.</p>
+          <p class="tools">Go, MCP, WebSocket, GitHub Actions</p>
+        </div>
+        <div class="demo remote" data-demo="helper">
+          <div class="tabs" role="tablist" aria-label="Компьютер">
+            <button type="button" role="tab" aria-selected="true" aria-controls="chat">Windows</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="chat" tabindex="-1">Linux</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="chat" tabindex="-1">macOS</button>
+          </div>
+          <div class="chat" id="chat" role="tabpanel" aria-label="Переписка с ассистентом"></div>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <section class="about" id="about" data-tone="light" aria-labelledby="about-title">
+    <h2 id="about-title">Начинал с&nbsp;ботов для малого бизнеса. Теперь отвечаю за&nbsp;архитектуру и&nbsp;команду, а&nbsp;код по-прежнему пишу&nbsp;сам.</h2>
+    <ol>
+      <li>
+        <h3>Техлид, fullstack-разработчик</h3>
+        <p class="when">Компания БФС<br>с&nbsp;февраля 2026</p>
+        <p>Нас в&nbsp;команде трое. Выбираю архитектуру, ставлю задачи и&nbsp;провожу ревью. ScanFlow, OrdersFlow и&nbsp;касса самообслуживания сделаны здесь.</p>
+      </li>
+      <li>
+        <h3>Python-разработчик</h3>
+        <p class="when">Фриланс<br>июнь 2023&nbsp;— январь 2026</p>
+        <p>Делал Telegram-ботов, которые принимают заказы и&nbsp;отвечают клиентам. Подключал оплату через ЮKassa, проектировал базы в&nbsp;PostgreSQL.</p>
+      </li>
+    </ol>
+    <a class="link" href="../resume/index.html">Полное резюме <svg><use href="#arrow"/></svg></a>
   </section>
 </main>
-<footer class="wrap section" id="contact">
-  <h2>Контакты</h2>
-  <div class="contact">
-    <a class="address" href="mailto:oboev3691@gmail.com">oboev3691@gmail.com <svg><use href="#arrow"/></svg></a>
-    <button type="button" id="copy" aria-label="Скопировать почту" title="Скопировать почту"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16c-1 0-1-1-1-2V6q0-3 3-3h8q2 0 2 2"/></svg></button>
+
+<footer class="contact" id="contact" data-tone="light">
+  <img class="still" src="assets/stack.webp" width="1100" height="1100" alt="" loading="lazy">
+  <h2>Что у&nbsp;вас до&nbsp;сих пор делают руками?</h2>
+  <p>Расскажите в&nbsp;двух словах. Или пришлите вакансию, тоже отвечу.</p>
+  <div class="mail">
+    <a href="mailto:oboev3691@gmail.com">oboev3691@gmail.com</a>
+    <button type="button" id="copy" aria-label="Скопировать почту" title="Скопировать почту"><svg><use href="#copy-icon"/></svg></button>
     <span role="status"></span>
   </div>
-  <div class="bottom"><span>© Олег Боев, 2026</span><a href="https://github.com/n1ghtmare-dev" target="_blank" rel="noopener">GitHub ↗</a><a href="#top">Наверх ↑</a></div>
+  <div class="bottom"><span>© Олег Боев, 2026</span><a href="https://github.com/n1ghtmare-dev" target="_blank" rel="noopener">GitHub</a><a href="#top">Наверх</a></div>
 </footer>
-<dialog aria-labelledby="case-name">
-  <button class="close" type="button" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button>
-  <div class="poster"><span class="art"></span></div>
-  <div class="details"><h2 id="case-name"></h2><div id="story"></div></div>
-</dialog>
 </body>
 </html>
