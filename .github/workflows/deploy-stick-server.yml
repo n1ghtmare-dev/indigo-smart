@@ -1,9 +1,9 @@
 name: Deploy Stick server
 
-# Сервер дуэлей и бот игры Stick With It: отдельный процесс pm2 `stick-server`
-# на порту 8443 со своим сертификатом. Бэкенд сайта (indigosmart-api) не трогаем.
+# Сервер дуэлей игры Stick With It: отдельный процесс pm2 `stick-server`, слушает
+# только 127.0.0.1:8017. Наружу его выводит маршрут /api/stick/* в бэкенде сайта.
 # Исходники: github.com/n1ghtmare-dev/stick-with-it, каталог server/.
-# Токен бота и код админа живут только в секретах репозитория.
+# Токен бота и ключ агента живут только в секретах репозитория.
 
 on:
   push:
@@ -19,7 +19,7 @@ concurrency:
 
 env:
   APP: /var/www/indigosmart/data/stick-server
-  SITE_ROOT: /var/www/indigosmart/data/www/indigosmart.ru
+  BACKEND: /var/www/indigosmart/data/backend/src/smart_app
 
 jobs:
   deploy:
@@ -54,34 +54,38 @@ jobs:
       - name: Upload
         env:
           BOT_TOKEN: ${{ secrets.STICK_BOT_TOKEN }}
-          ADMIN_CLAIM: ${{ secrets.STICK_ADMIN_CLAIM }}
+          AGENT_KEY: ${{ secrets.STICK_AGENT_KEY }}
         run: |
           set -e
-          [ -n "$BOT_TOKEN" ] || { echo "ERROR: нет секрета STICK_BOT_TOKEN"; exit 1; }
+          [ -n "$BOT_TOKEN" ] && [ -n "$AGENT_KEY" ] || { echo "ERROR: нет секретов STICK_BOT_TOKEN и STICK_AGENT_KEY"; exit 1; }
           ssh site "mkdir -p $APP/data && chmod 700 $APP"
-          rsync -zc stick-server/server.mjs "site:$APP/server.mjs"
-          printf 'BOT_TOKEN=%s\nADMIN_CLAIM=%s\nPORT=8443\nTLS_HOST=indigosmart.ru\nWEBROOT=%s\nDATA_DIR=%s/data\nORIGINS=https://indigosmart.ru\n' \
-            "$BOT_TOKEN" "$ADMIN_CLAIM" "$SITE_ROOT" "$APP" | ssh site "umask 077; cat > $APP/.env"
+          rsync -zc stick-server/server.mjs stick-server/stick_proxy.py stick-server/install_proxy.py "site:$APP/"
+          # BOT_TOKEN нужен серверу только для проверки подписи игроков: сам Telegram с этого хостинга недоступен.
+          printf 'BOT_TOKEN=%s\nAGENT_KEY=%s\nPORT=8017\nDATA_DIR=%s/data\n' "$BOT_TOKEN" "$AGENT_KEY" "$APP" | ssh site "umask 077; cat > $APP/.env"
 
-      - name: Restart
+      - name: Restart game server
         run: |
           ssh site "export NVM_DIR=\"\$HOME/.nvm\"; . \"\$NVM_DIR/nvm.sh\"; nvm use 22 >/dev/null; cd $APP
             if pm2 describe stick-server >/dev/null 2>&1; then pm2 restart stick-server >/dev/null
             else pm2 start server.mjs --name stick-server --node-args='--env-file=.env' --max-memory-restart 300M >/dev/null && pm2 save >/dev/null; fi
-            sleep 12; pm2 logs stick-server --lines 15 --nostream"
+            sleep 3; curl -sf -m 5 http://127.0.0.1:8017/health"
 
-      - name: Network check
+      # Одна строка подключения в main.py. Если после перезапуска сайт не ответил, возвращаем прежний файл.
+      - name: Connect to site backend
         run: |
-          ssh site 'for u in https://api.telegram.org/ https://acme-v02.api.letsencrypt.org/directory https://api.github.com/ https://api.cloudflare.com/; do
-              for v in 4 6; do echo "$u v$v: $(curl -$v -s -o /dev/null -m 8 -w "%{http_code} connect=%{time_connect}" "$u" || echo " fail")"; done; done
-            d=/var/www/indigosmart/data/www/indigosmart.ru/.well-known/acme-challenge; mkdir -p $d; echo probe > $d/probe
-            tail -n 4 ~/.pm2/logs/stick-server-error.log; tail -n 4 ~/.pm2/logs/stick-server-out.log'
-          echo "challenge: $(curl -s -m 10 -w ' %{http_code}' http://indigosmart.ru/.well-known/acme-challenge/probe | tail -c 200)"
+          ssh site "export NVM_DIR=\"\$HOME/.nvm\"; . \"\$NVM_DIR/nvm.sh\"; nvm use 22 >/dev/null
+            alive() { for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 2; curl -sf -m 4 -o /dev/null http://127.0.0.1:8000/stick/ && return 0; done; return 1; }
+            r=\$(python3 $APP/install_proxy.py $BACKEND) || { echo \"\$r\"; exit 1; }
+            echo \"proxy: \$r\"; [ \"\$r\" = changed ] || exit 0
+            pm2 restart indigosmart-api >/dev/null
+            alive && { echo 'backend OK'; exit 0; }
+            echo 'backend не поднялся, откатываю'
+            [ -f $BACKEND/main.py.before-stick ] && cp $BACKEND/main.py.before-stick $BACKEND/main.py
+            pm2 restart indigosmart-api >/dev/null; alive && echo 'откат OK'; exit 1"
 
       - name: Smoke test
         run: |
-          for i in 1 2 3 4 5 6; do
-            curl -sf -m 10 https://indigosmart.ru:8443/health && { echo; echo OK; exit 0; }
-            sleep 8
-          done
-          echo "FAILED: сервер дуэлей не отвечает"; exit 1
+          curl -sf -m 10 https://indigosmart.ru/api/stick/health; echo
+          curl -sf -m 10 -o /dev/null https://indigosmart.ru/stick/
+          [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' https://indigosmart.ru/)" = "401" ]
+          echo OK
