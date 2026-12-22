@@ -9,11 +9,11 @@
   @page { size: A4; margin: 0; }
   * { box-sizing: border-box; margin: 0; }
   :root { --ink: #19253a; --muted: #4a5b71; --accent: #1854b2; --line: #d3deec; }
-  body { color: var(--ink); font: 11pt/1.44 "Segoe UI", Arial, sans-serif; }
+  body { color: var(--ink); font: 10.2pt/1.38 "Segoe UI", Arial, sans-serif; }
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
   nav { display: none; }
-  main { width: 100%; max-width: 210mm; margin: auto; padding: 12mm 15mm; background: white; }
+  main { width: 100%; max-width: 210mm; margin: auto; padding: 10mm 15mm; background: white; }
   header, .job { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
   header { align-items: center; padding-bottom: 14px; border-bottom: 2px solid var(--accent); }
   h1 { font-size: 24pt; letter-spacing: -.5px; line-height: 1.15; }
@@ -22,18 +22,23 @@
   .contact { text-align: right; line-height: 1.65; }
   .contact a { display: block; white-space: nowrap; }
   .contact a:first-child { color: var(--ink); font-weight: 600; }
-  .summary { margin: 13px 0; }
+  .summary { margin: 11px 0; }
   h2 { font-size: 10pt; font-weight: 700; color: var(--accent); text-transform: uppercase;
-       letter-spacing: 1.1px; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin: 16px 0 7px; }
+       letter-spacing: 1.1px; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin: 13px 0 6px; }
   h3 { font-size: 11.6pt; }
-  .job { margin: 11px 0 4px; }
+  .job { margin: 10px 0 1px; }
+  .position { font-weight: 600; margin-bottom: 3px; }
+  .company-info { font-size: 10pt; font-weight: 400; color: var(--muted); }
   .period { white-space: nowrap; }
   ul { padding-left: 18px; }
-  li { margin-top: 6px; padding-left: 2px; }
+  li { margin-top: 4px; padding-left: 2px; }
   li::marker { color: var(--accent); }
   strong { font-weight: 650; }
   section p + p { margin-top: 6px; }
-  .skills strong { display: inline-block; min-width: 115px; }
+  .stack { margin-top: 5px; color: var(--muted); font-size: 9.6pt; }
+  .skills p + p { margin-top: 2px; }
+  .skills p { padding-left: 125px; }
+  .skills strong { display: inline-block; width: 125px; margin-left: -125px; }
   .education { font-size: 10pt; }
   .education p + p { margin-top: 3px; }
   @media screen {
@@ -48,10 +53,13 @@
     main { min-height: auto; padding: 24px clamp(16px, 5vw, 36px); }
     header, .job { display: block; }
     .contact { text-align: left; margin-top: 10px; }
-    .meta, .period, .contact, .education { font-size: 14px; }
+    .meta, .period, .contact, .education, .stack { font-size: 14px; }
     .period { display: block; margin-top: 3px; }
     nav a { padding-inline: 10px; }
     h2 { margin-top: 24px; }
+    .skills p { padding-left: 0; }
+    .skills p + p { margin-top: 8px; }
+    .skills strong { display: block; width: auto; margin-left: 0; }
   }
 </style>
 </head>
@@ -59,7 +67,7 @@
 <nav aria-label="Резюме">
   <a href="/#/resume">← Хаб</a>
   <a class="primary" href="Oleg_Boev_Fullstack.pdf" download>Скачать PDF</a>
-  <a href="experience.html">Все проекты</a>
+  <a href="experience.html">Каталог опыта</a>
 </nav>
 <main>
   <header>
@@ -71,55 +79,53 @@
     <div class="contact">
       <a href="tel:+79939173279">+7 993 917-32-79</a>
       <a href="mailto:oboev3691@gmail.com">oboev3691@gmail.com</a>
+      <a href="https://indigosmart.ru/me/">indigosmart.ru/me</a>
       <a href="https://github.com/n1ghtmare-dev">github.com/n1ghtmare-dev</a>
     </div>
   </header>
 
-  <p class="summary">Больше трёх лет в коммерческой разработке. Разрабатываю REST API на Node.js и интерфейсы
-    на React. В БФС внедрил распознавание накладных с помощью LLM. Теперь кладовщик фотографирует
-    накладную, а сервис создаёт документ поступления в 1С.</p>
+  <p class="summary">В коммерческой разработке с 2023 года. Пишу на TypeScript, Node.js и React, раньше работал на Python. Встраиваю LLM в рабочие процессы и связываю веб-сервисы с 1С, оплатой и доставкой.</p>
 
   <section>
     <h2>Опыт работы</h2>
     <div class="job">
-      <h3>БФС · Fullstack-разработчик, техлид</h3>
+      <h3>БФС <span class="company-info">· Королёв · Производство и продажа готовой еды</span></h3>
       <span class="period">Февраль 2026 — настоящее время</span>
     </div>
-    <p>В команде из трёх человек выбираю архитектуру, ставлю задачи и провожу ревью кода.</p>
+    <p class="position">Fullstack-разработчик, техлид</p>
     <ul>
-      <li><strong><a href="https://scanflow.ru">ScanFlow</a>.</strong> Разработал сервис, который обрабатывает <strong>20–30 накладных в день</strong>.
-        Сделал мобильное приложение для съёмки документов на складе. Подключил OCR и Claude API для распознавания
-        позиций и реализовал сопоставление товаров со справочником 1С:УНФ.</li>
-      <li>Перед отправкой в 1С сервис ищет дубли и сверяет сумму строк с итогом накладной.
-        Для проверки новой модели ScanFlow сравнивает реквизиты и позиции с эталоном.</li>
-      <li><strong><a href="https://ordersflow.ru">OrdersFlow</a>.</strong> Автоматизировал приём заказов из Яндекс Еды и Delivery Club,
-        печать на кухне и вызов курьера. Разработал серверную часть на Node.js с MariaDB и кабинет на React
-        с доской заказов и сверкой меню из трёх источников.</li>
-      <li><strong>Касса самообслуживания.</strong> Подключил банковский терминал и фискальный регистратор.
-        Предусмотрел блокировку оплаты, если касса не готова выдать чек. Через кассу проходит <strong>около 100 заказов в день</strong>.</li>
+      <li>Разработал сервис, который распознаёт накладные по фотографии и передаёт их в 1С:УНФ. Через него проходит <strong>20–30 накладных в день</strong>.</li>
+      <li>Настроил проверку ответов LLM. Модель возвращает JSON по заданной схеме, сервер сверяет суммы, НДС и ИНН. Если данные не сходятся, документ уходит модели на исправление.</li>
+      <li>Написал алгоритм, который находит товар из накладной в справочнике 1С <strong>на 700 позиций</strong>, даже если поставщик изменил порядок слов или окончания.</li>
+      <li>Ускорил выгрузку из 1С за трёхмесячный период <strong>с 6 до 2,3 секунды</strong>. Для этого распараллелил запросы и добавил кэширование.</li>
+      <li>Автоматизировал учёт остатков. Поступления из 1С сами попадают на сайт, а система находит заказы, которые не дошли до 1С, и отправляет их повторно.</li>
+      <li>Сделал магазин в Telegram Mini App на Next.js для розницы и опта, с оплатой, расчётом доставки и статусами заказов.</li>
+      <li>Объединил заказы из Яндекс Еды и Delivery Club в одном кабинете на React, с печатью на кухне и вызовом курьера.</li>
+      <li>Подключил к кассе самообслуживания банковский терминал и фискальный регистратор. Через кассу проходит <strong>около 100 заказов в день</strong>.</li>
+      <li>В команде из трёх человек выбираю архитектуру, ставлю задачи и провожу ревью кода. Настроил деплой через GitHub Actions с проверкой сервиса после выкладки.</li>
     </ul>
+    <p class="stack">TypeScript, Node.js, Express, React, Next.js, MariaDB, Claude API, Google Vision, C#</p>
 
     <div class="job">
-      <h3>Фриланс · Python-разработчик</h3>
+      <h3>Фриланс <span class="company-info">· Удалённо</span></h3>
       <span class="period">Июнь 2023 — январь 2026</span>
     </div>
-    <p>Разрабатывал Telegram-ботов на Python и aiogram для приёма заказов и поддержки клиентов.
-      Подключал оплату через ЮKassa, проектировал схемы PostgreSQL и оптимизировал SQL-запросы.</p>
-  </section>
-
-  <section>
-    <h2>Собственные проекты</h2>
-    <p><strong><a href="https://smart-books.ru">SmartBook</a>.</strong> Создал сервис на Next.js для конспектов и тестов по книгам.
-      Подключил Gemini и Claude. Сервис проверяет полноту ответов и повторяет запросы при сбоях API.</p>
-    <p><strong>RHelper.</strong> Написал на Go MCP-сервер и агенты для Windows, Linux и macOS.
-      Через них ИИ-ассистент может выполнять команды, получать снимки экрана и передавать файлы по WebSocket.</p>
+    <p class="position">Python-разработчик</p>
+    <ul>
+      <li>Разрабатывал для малого бизнеса Telegram-ботов, которые принимают заказы и оплату через ЮKassa и сообщают клиентам о статусе.</li>
+      <li>Проектировал базы данных в PostgreSQL и SQLite, оптимизировал SQL-запросы.</li>
+      <li>Делал настольные программы, в которых владельцы управляли ботами и смотрели статистику.</li>
+    </ul>
+    <p class="stack">Python, aiogram, asyncio, PostgreSQL, SQLite, PyQt6</p>
   </section>
 
   <section>
     <h2>Ключевые навыки</h2>
     <div class="skills">
-      <p><strong>Разработка</strong> TypeScript · Node.js · React · Next.js · Python · REST API · PostgreSQL · MariaDB</p>
-      <p><strong>AI-интеграции</strong> LLM · Claude API · OCR · MCP</p>
+      <p><strong>Разработка</strong> TypeScript, Node.js, React, Next.js, Python, REST API</p>
+      <p><strong>Данные</strong> SQL, PostgreSQL, MySQL / MariaDB</p>
+      <p><strong>AI</strong> LLM, Claude API, OCR, MCP, разработка с Claude Code и Codex</p>
+      <p><strong>Инфраструктура</strong> Git, GitHub Actions, Linux, Nginx</p>
     </div>
   </section>
 
@@ -127,6 +133,7 @@
     <h2>Образование</h2>
     <p><strong>Московский международный университет</strong> · Прикладная информатика в бизнесе · выпуск в 2030 году</p>
     <p><strong>МКАГ</strong> · Информационные системы и программирование · 2026</p>
+    <p>Призёр московского конкурса по разработке отечественного ПО под Linux</p>
   </section>
 </main>
 </body>
