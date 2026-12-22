@@ -150,7 +150,6 @@ jobs:
               m=$(mktemp -d)
               openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in media-space/pack.enc -pass env:MEDIA_KEY | tar -xzf - -C "$m"
               [ -s "$m/media/index.html" ]
-              printf '%s' "$MEDIA_CREDS" > "$m/media/creds.json"
               ssh site "mkdir -p $SITE_ROOT/plans/media"
               $RSYNC --delete "$m/media/" "site:$SITE_ROOT/plans/media/"
               rm -rf "$m"
