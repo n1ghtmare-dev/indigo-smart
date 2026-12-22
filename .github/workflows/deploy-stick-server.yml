@@ -1,0 +1,79 @@
+name: Deploy Stick server
+
+# Сервер дуэлей и бот игры Stick With It: отдельный процесс pm2 `stick-server`
+# на порту 8443 со своим сертификатом. Бэкенд сайта (indigosmart-api) не трогаем.
+# Исходники: github.com/n1ghtmare-dev/stick-with-it, каталог server/.
+# Токен бота и код админа живут только в секретах репозитория.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'stick-server/**'
+      - '.github/workflows/deploy-stick-server.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-stick-server
+  cancel-in-progress: false
+
+env:
+  APP: /var/www/indigosmart/data/stick-server
+  SITE_ROOT: /var/www/indigosmart/data/www/indigosmart.ru
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          cat > ~/.ssh/config <<EOF
+          Host site
+            HostName $SSH_HOST
+            User $SSH_USER
+            Port $SSH_PORT
+            IdentityFile ~/.ssh/deploy_key
+            StrictHostKeyChecking no
+            UserKnownHostsFile /dev/null
+            LogLevel ERROR
+            ConnectTimeout 20
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Upload
+        env:
+          BOT_TOKEN: ${{ secrets.STICK_BOT_TOKEN }}
+          ADMIN_CLAIM: ${{ secrets.STICK_ADMIN_CLAIM }}
+        run: |
+          set -e
+          [ -n "$BOT_TOKEN" ] || { echo "ERROR: нет секрета STICK_BOT_TOKEN"; exit 1; }
+          ssh site "mkdir -p $APP/data && chmod 700 $APP"
+          rsync -zc stick-server/server.mjs "site:$APP/server.mjs"
+          printf 'BOT_TOKEN=%s\nADMIN_CLAIM=%s\nPORT=8443\nTLS_HOST=indigosmart.ru\nWEBROOT=%s\nDATA_DIR=%s/data\nORIGINS=https://indigosmart.ru\n' \
+            "$BOT_TOKEN" "$ADMIN_CLAIM" "$SITE_ROOT" "$APP" | ssh site "umask 077; cat > $APP/.env"
+
+      - name: Restart
+        run: |
+          ssh site "export NVM_DIR=\"\$HOME/.nvm\"; . \"\$NVM_DIR/nvm.sh\"; nvm use 22 >/dev/null; cd $APP
+            if pm2 describe stick-server >/dev/null 2>&1; then pm2 restart stick-server >/dev/null
+            else pm2 start server.mjs --name stick-server --node-args='--env-file=.env' --max-memory-restart 300M >/dev/null && pm2 save >/dev/null; fi
+            sleep 12; pm2 logs stick-server --lines 15 --nostream"
+
+      - name: Smoke test
+        run: |
+          for i in 1 2 3 4 5 6; do
+            curl -sf -m 10 https://indigosmart.ru:8443/health && { echo; echo OK; exit 0; }
+            sleep 8
+          done
+          echo "FAILED: сервер дуэлей не отвечает"; exit 1
