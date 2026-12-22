@@ -51,6 +51,31 @@
       </div>
     </div>
     <div class="projects" data-mode="grid">
+      <article class="setup">
+        <button class="cover" type="button" aria-haspopup="dialog">
+          <span class="art"></span>
+          <span class="info"><strong>WeSetup</strong><span>Электронные журналы ХАССП и СанПиН</span></span>
+          <span class="go"><svg><use href="#arrow"/></svg></span>
+        </button>
+        <template>
+          <p>Сервис заменяет бумажные журналы в общепите, медцентрах и отелях. Сотрудник сканирует QR-код на оборудовании, вводит PIN и записывает замер. Для проверки журнал выгружается в PDF.</p>
+          <p>Сделал почту для переписки с клиентами внутри CRM, зачисление банковских платежей и новые шаблоны писем для рассылок.</p>
+          <p class="stack">TypeScript · Next.js · Prisma · PostgreSQL</p>
+          <a class="pill dark" href="https://wesetup.ru" target="_blank" rel="noopener">wesetup.ru <svg><use href="#arrow"/></svg></a>
+        </template>
+      </article>
+      <article class="helper">
+        <button class="cover" type="button" aria-haspopup="dialog">
+          <span class="art"></span>
+          <span class="info"><strong>RHelper</strong><span>Управление компьютерами через MCP</span></span>
+          <span class="go"><svg><use href="#arrow"/></svg></span>
+        </button>
+        <template>
+          <p>Личный проект для работы с несколькими компьютерами. Подключаю компьютер по коду, и ИИ-ассистент может получать снимки экрана, передавать файлы и выполнять команды.</p>
+          <p>Написал MCP-сервер, сервер-посредник и приложения для Windows, Linux и macOS. Настроил автоматическую сборку релизов под разные платформы.</p>
+          <p class="stack">Go · MCP · WebSocket · GitHub Actions</p>
+        </template>
+      </article>
       <article class="scan">
         <button class="cover" type="button" aria-haspopup="dialog">
           <span class="art"></span>
@@ -77,29 +102,18 @@
           <a class="pill dark" href="https://ordersflow.ru" target="_blank" rel="noopener">ordersflow.ru <svg><use href="#arrow"/></svg></a>
         </template>
       </article>
-      <article class="book">
+      <article class="cosmo">
         <button class="cover" type="button" aria-haspopup="dialog">
           <span class="art"></span>
-          <span class="info"><strong>SmartBook</strong><span>Конспекты и тесты по книгам</span></span>
+          <span class="info"><strong>CosmoGraph</strong><span>Заметки Obsidian в виде 3D-планеты</span></span>
           <span class="go"><svg><use href="#arrow"/></svg></span>
         </button>
         <template>
-          <p>Сервис готовит конспект загруженной книги. Читатель выбирает объём конспекта и при желании создаёт тест по материалу.</p>
-          <p>Спроектировал и разработал сервис. Вынес обработку книг в фоновую очередь и добавил проверку ответов модели. Если API временно недоступен, сервис сам повторяет запрос.</p>
-          <p class="stack">Next.js · MySQL · Gemini · Claude API</p>
-          <a class="pill dark" href="https://smart-books.ru" target="_blank" rel="noopener">smart-books.ru <svg><use href="#arrow"/></svg></a>
-        </template>
-      </article>
-      <article class="helper">
-        <button class="cover" type="button" aria-haspopup="dialog">
-          <span class="art"></span>
-          <span class="info"><strong>RHelper</strong><span>Управление компьютерами через MCP</span></span>
-          <span class="go"><svg><use href="#arrow"/></svg></span>
-        </button>
-        <template>
-          <p>Личный проект для работы с несколькими компьютерами. Подключаю компьютер по коду, и ИИ-ассистент может получать снимки экрана, передавать файлы и выполнять команды.</p>
-          <p>Написал MCP-сервер, сервер-посредник и приложения для Windows, Linux и macOS. Настроил автоматическую сборку релизов под разные платформы.</p>
-          <p class="stack">Go · MCP · WebSocket · GitHub Actions</p>
+          <p>Плагин для Obsidian превращает хранилище заметок в планету. Заметки становятся точками на поверхности, ссылки соединяют их в сеть, а папки собираются в скопления.</p>
+          <p>Разработал плагин и опубликовал его в официальном каталоге Obsidian. Его скачали больше 3900 раз. Заметки остаются на устройстве и никуда не отправляются.</p>
+          <p class="stack">TypeScript · Three.js · WebGL · Obsidian API</p>
+          <a class="pill dark" href="https://github.com/n1ghtmare-dev/obsidian-cosmograph" target="_blank" rel="noopener">GitHub <svg><use href="#arrow"/></svg></a>
+          <a class="pill" href="https://indigosmart.ru/cosmograph/" target="_blank" rel="noopener">Открыть демо <svg><use href="#arrow"/></svg></a>
         </template>
       </article>
     </div>
