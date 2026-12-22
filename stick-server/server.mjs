@@ -165,14 +165,17 @@ var Rooms = class {
 					this.judge(r);
 				}
 				break;
-			case "p":
-				if (!r.live || !Array.isArray(m.d)) break;
-				if (!me.dead) me.m = Math.round(Math.max(0, num(m.d[6], 99999)));
+			case "m": {
+				if (!r.live || m.r !== r.round || !Array.isArray(m.s) || !m.s.length) break;
+				const s = m.s.slice(-30).map((q) => Array.from({ length: 8 }, (_, k) => num(q?.[k], 1e7)));
+				if (!me.dead) me.m = Math.round(Math.max(0, Math.min(99999, s[s.length - 1][7])));
 				peer?.send({
-					t: "p",
-					d: Array.from({ length: 7 }, (_, k) => num(m.d[k], 1e7))
+					t: "m",
+					r: m.r,
+					s
 				});
 				break;
+			}
 			case "hit":
 				if (r.live) peer?.send({
 					t: "hit",
