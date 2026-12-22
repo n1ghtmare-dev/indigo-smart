@@ -23,6 +23,7 @@ on:
       - 'portfolio3/**'
       - 'stick/**'
       - 'landing-root/**'
+      - 'media-space/**'
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
@@ -69,7 +70,7 @@ jobs:
               for d in $SUBSITES; do
                 printf '%s\n' "$changed" | grep -q "^$d/" && t="$t $d"
               done
-              printf '%s\n' "$changed" | grep -q '^landing-root/' && t="$t root"
+              printf '%s\n' "$changed" | grep -qE '^(landing-root|media-space)/' && t="$t root"
             fi
           fi
           t=$(echo $t)
@@ -120,8 +121,10 @@ jobs:
         if: steps.targets.outputs.list != ''
         env:
           TARGETS: ${{ steps.targets.outputs.list }}
+          MEDIA_KEY: ${{ secrets.MEDIA_KEY }}
+          MEDIA_CREDS: ${{ secrets.MEDIA_CREDS }}
         run: |
-          set -e
+          set -eo pipefail
           # -c: сравнение по контрольной сумме — checkout даёт всем файлам свежий
           # mtime, без -c rsync переливал бы весь каталог каждый раз.
           RSYNC="rsync -rlDzc --no-perms --no-owner --no-group --exclude=.git/ --exclude=.playwright-mcp/ --exclude=claude.md --exclude=CLAUDE.md"
@@ -136,6 +139,26 @@ jobs:
             $RSYNC --delete "$t/" "site:$SITE_ROOT/$t/"
             echo "::endgroup::"
           done
+
+          # Медийное пространство: репозиторий публичный, поэтому в нём только
+          # зашифрованный архив. Расшифровка идёт здесь, доступы берутся из секретов.
+          # Каталог закрыт кодом панели (/plans/). В обход кода nginx отдаёт
+          # .js .css .zip .txt .pdf и картинки, их для закрытых данных не использовать.
+          if printf ' %s ' "$TARGETS" | grep -q ' root '; then
+            echo "::group::media-space -> /plans/media/"
+            if [ -n "$MEDIA_KEY" ] && [ -n "$MEDIA_CREDS" ]; then
+              m=$(mktemp -d)
+              openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in media-space/pack.enc -pass env:MEDIA_KEY | tar -xzf - -C "$m"
+              [ -s "$m/media/index.html" ]
+              printf '%s' "$MEDIA_CREDS" > "$m/media/creds.json"
+              ssh site "mkdir -p $SITE_ROOT/plans/media"
+              $RSYNC --delete "$m/media/" "site:$SITE_ROOT/plans/media/"
+              rm -rf "$m"
+            else
+              echo "::error::Нет секретов MEDIA_KEY или MEDIA_CREDS"; exit 1
+            fi
+            echo "::endgroup::"
+          fi
 
           # Хаб в корне docroot — последним и без --delete, чтобы не снести
           # подпроекты, React-статику и бэкап рядом.
@@ -170,6 +193,11 @@ jobs:
                 [ "$code" = "401" ] || bad "корень отдал $code вместо 401 — панель должна быть закрыта кодом"
                 curl -s -m 15 -H 'Accept: text/html' "$base/" | grep -q 'name="code"' || bad "на корне нет формы входа по коду"
                 curl -sf -m 15 -o /dev/null "$base/thumbs/cosmograph.webp" || bad "файлы хаба не доехали"
+                # Медийное пространство обязано быть закрыто, доступы — в первую очередь.
+                for p in "" index.html creds.json channels.json kit.bin docs/00-start.md docs/channel-xrai.md; do
+                  code=$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$base/plans/media/$p")
+                  [ "$code" = "401" ] || bad "/plans/media/$p отдал $code вместо 401"
+                done
                 # Несуществующий путь обязан отдавать 404, а не index.html панели.
                 missing=$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$base/zzz-should-not-exist")
                 [ "$missing" = "404" ] || bad "несуществующий путь отдал $missing вместо 404"

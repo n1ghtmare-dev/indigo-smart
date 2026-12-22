@@ -336,6 +336,7 @@
     <nav class="nav" id="nav" aria-label="Основная навигация">
       <a class="nav__item" data-route="overview" href="#/overview"><span class="glyph">◍</span>Обзор</a>
       <a class="nav__item" data-route="plans" href="#/plans"><span class="glyph">◷</span>Планы</a>
+      <a class="nav__item" data-route="media" href="#/media"><span class="glyph">▶</span>Медиа</a>
       <a class="nav__item" data-route="learn" href="#/learn"><span class="glyph">✎</span>Обучение</a>
       <a class="nav__item" data-route="schemes" href="#/schemes"><span class="glyph">▧</span>Схемы</a>
       <a class="nav__item" data-route="resume" href="#/resume"><span class="glyph">✉</span>Резюме</a>
@@ -375,6 +376,7 @@
     <nav class="nav" id="navMobile" aria-label="Мобильная навигация">
       <a class="nav__item" data-route="overview" href="#/overview"><span class="glyph">◍</span>Обзор</a>
       <a class="nav__item" data-route="plans" href="#/plans"><span class="glyph">◷</span>Планы</a>
+      <a class="nav__item" data-route="media" href="#/media"><span class="glyph">▶</span>Медиа</a>
       <a class="nav__item" data-route="learn" href="#/learn"><span class="glyph">✎</span>Обучение</a>
       <a class="nav__item" data-route="schemes" href="#/schemes"><span class="glyph">▧</span>Схемы</a>
       <a class="nav__item" data-route="resume" href="#/resume"><span class="glyph">✉</span>Резюме</a>
@@ -400,6 +402,11 @@
           <span class="tile__glyph">◷</span>
           <span class="tile__name">Планы</span>
           <span class="tile__status">2 карты продвижения</span>
+        </a>
+        <a class="tile glass" href="#/media">
+          <span class="tile__glyph">▶</span>
+          <span class="tile__name">Медиа</span>
+          <span class="tile__status">каналы и стиль роликов</span>
         </a>
         <a class="tile glass" href="#/learn">
           <span class="tile__glyph">✎</span>
@@ -436,6 +443,7 @@
       <div class="glass recent">
         <h2>Недавнее</h2>
         <ul>
+          <li>Медиа — каналы, стиль и знания для агентов</li>
           <li>Обучение — подключён трекер Road to Senior</li>
           <li>Проекты — CosmoGraph 3D выкачен в прод</li>
           <li>Планы — добавлен план продвижения Cubanoid</li>
@@ -459,6 +467,17 @@
           <a class="plan-open" id="planOpen" href="#" target="_blank" rel="noopener">Открыть отдельно ↗</a>
         </div>
         <iframe class="plan-frame" id="planFrame" title="Интерактивная карта плана"></iframe>
+      </div>
+    </section>
+
+    <!-- Содержимое живёт в /plans/media/: путь закрыт кодом, в репозитории лежит только зашифрованный архив. -->
+    <section class="view" id="view-media" data-view="media">
+      <div class="plan-stage">
+        <div class="plan-bar">
+          <span class="plan-name">Медийное пространство</span>
+          <a class="plan-open" href="/plans/media/" target="_blank" rel="noopener">Открыть отдельно ↗</a>
+        </div>
+        <iframe class="plan-frame" id="mediaFrame" title="Медийное пространство" allow="clipboard-write"></iframe>
       </div>
     </section>
 
@@ -660,7 +679,7 @@
   }).join("");
 
   /* ── Routing ── */
-  const ROUTES = ["overview","plans","learn","schemes","resume","portfolio","projects","landings","card"];
+  const ROUTES = ["overview","plans","media","learn","schemes","resume","portfolio","projects","landings","card"];
   const views = {};
   ROUTES.forEach(r => { views[r] = document.getElementById("view-" + r); });
   const navItems = document.querySelectorAll(".nav__item");
@@ -711,6 +730,9 @@
       item.classList.toggle("is-active", item.dataset.route === route);
     });
     renderPlanStage(route === "plans" ? planId : null);
+    // Раздел грузится при первом открытии вкладки.
+    const mediaFrame = document.getElementById("mediaFrame");
+    if (route === "media" && !mediaFrame.getAttribute("src")) mediaFrame.setAttribute("src", "/plans/media/");
   }
 
   window.addEventListener("hashchange", renderRoute);
