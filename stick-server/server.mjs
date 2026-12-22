@@ -26,6 +26,66 @@ function verifyInit(init, token, now = Date.now() / 1e3) {
 /** Traffic source from a startapp parameter; duel invitations count as friends. */
 const sourceOf = (start = "") => /^d_[A-Z0-9]{6}$/.test(start) ? "friend" : /^[a-z0-9-]{1,24}$/.test(start) ? start : "app";
 const cleanName = (s) => String(s).replace(/[\p{C}<>&]/gu, "").trim().slice(0, 24) || "???";
+// server/board.ts
+/** Leaderboards. Scores come from the client, so a run is opened first and its height is checked against the clock. */
+/** Nobody climbs faster: the best human runs stay under 10 m/s. */
+const MAX_SPEED = 20;
+const HEAD_START = 30;
+const RUN_TTL = 108e5;
+const TOP = 50;
+const utcDay = (now) => Math.floor(now / 864e5);
+var Board = class {
+	store;
+	runs = /* @__PURE__ */ new Map();
+	constructor(store) {
+		this.store = store;
+	}
+	/** Opens a run; `day` is 0 for a free climb. Players live in different time zones, so neighbours of the UTC day are fine. */
+	open(user, day, now = Date.now()) {
+		if (day && !(Math.abs(day - utcDay(now)) <= 1)) return "";
+		for (const [k, r] of this.runs) if (now - r.at > RUN_TTL || r.user === user) this.runs.delete(k);
+		const id = randomBytes(12).toString("hex");
+		this.runs.set(id, {
+			user,
+			at: now,
+			day
+		});
+		return id;
+	}
+	/** Closes a run once. Returns false for unknown, foreign or impossible results. */
+	submit(user, run, metres, now = Date.now()) {
+		const r = this.runs.get(run);
+		if (!r || r.user !== user) return false;
+		this.runs.delete(run);
+		if (now - r.at > RUN_TTL || !Number.isInteger(metres) || metres < 1 || metres > (now - r.at) / 1e3 * MAX_SPEED + HEAD_START) return false;
+		this.store.score(user, metres, r.day, now);
+		return true;
+	}
+	view(kind, day, user, friends) {
+		const { users, days } = this.store.data, mine = users[user]?.friends ?? {}, today = days[day] ?? {};
+		const value = (id) => {
+			const u = users[id];
+			return kind === "day" ? today[id] ?? [0, 0] : kind === "climb" ? u.best ?? [0, 0] : [u.wins ?? 0, 0];
+		};
+		const all = (kind === "day" ? Object.keys(today).filter((id) => users[id]) : Object.keys(users)).filter((id) => !friends || id === user || mine[id]).map((id) => ({
+			id,
+			v: value(id)
+		})).filter((q) => q.v[0] > 0).sort((a, b) => b.v[0] - a.v[0] || a.v[1] - b.v[1]);
+		const row = (q, i) => ({
+			n: i + 1,
+			name: users[q.id].name,
+			v: q.v[0],
+			me: q.id === user,
+			fr: !!mine[q.id]
+		});
+		const at = all.findIndex((q) => q.id === user);
+		return {
+			top: all.slice(0, TOP).map(row),
+			me: at < 0 ? null : row(all[at], at),
+			total: all.length
+		};
+	}
+};
 // server/rooms.ts
 /** Duel rooms. Clients simulate themselves; the server pairs them, relays and keeps the score. */
 const ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -420,7 +480,8 @@ var Store = class {
 	dirty = false;
 	data = {
 		users: {},
-		duels: 0
+		duels: 0,
+		days: {}
 	};
 	constructor(file) {
 		this.file = file;
@@ -428,6 +489,7 @@ var Store = class {
 			...this.data,
 			...JSON.parse(readFileSync(file, "utf8"))
 		};
+		for (const u of Object.values(this.data.users)) u.wins ??= Object.values(u.friends).reduce((s, [w]) => s + w, 0);
 		setInterval(() => this.flush(), 3e3).unref();
 	}
 	/** Creates or refreshes a player; the traffic source is remembered only once. */
@@ -446,6 +508,18 @@ var Store = class {
 		this.dirty = true;
 		return u;
 	}
+	/** Keeps the best result; `day` is 0 outside the daily route. */
+	score(id, metres, day, at) {
+		const u = this.data.users[id], { days } = this.data;
+		if (!u) return;
+		if (metres > (u.best?.[0] ?? 0)) u.best = [metres, at];
+		if (day) {
+			const d = days[day] ??= {};
+			if (metres > (d[id]?.[0] ?? 0)) d[id] = [metres, at];
+			for (const k of Object.keys(days)) if (+k < day - 7) delete days[k];
+		}
+		this.dirty = true;
+	}
 	befriend(a, b) {
 		const { users } = this.data;
 		if (!users[a] || !users[b] || a === b) return;
@@ -462,6 +536,8 @@ var Store = class {
 		this.data.duels++;
 		const w = this.data.users[winner]?.friends[loser], l = this.data.users[loser]?.friends[winner];
 		if (w) w[0]++;
+		const u = this.data.users[winner];
+		if (u && this.data.users[loser]) u.wins = (u.wins ?? 0) + 1;
 		if (l) l[1]++;
 		this.dirty = true;
 	}
@@ -528,6 +604,7 @@ function isAgent(q) {
 	return !!agentKey && a.length === b.length && timingSafeEqual(a, b);
 }
 const stories = new Stories();
+const board = new Board(store);
 const rooms = new Rooms({
 	store,
 	token: env.BOT_TOKEN ?? "",
@@ -641,6 +718,27 @@ async function handle(q, r) {
 		if (!p) return json(r, 403);
 		store.touch(String(p.id), cleanName(p.first_name), p.language_code ?? "en", sourceOf(p.start));
 		return json(r, 200);
+	}
+	if (path === "/board" && !post) {
+		const kind = u.searchParams.get("b");
+		if (![
+			"day",
+			"climb",
+			"duel"
+		].includes(kind)) return json(r, 400);
+		return json(r, 200, board.view(kind, Number(u.searchParams.get("day")) || 0, String(player(q)?.id ?? ""), u.searchParams.has("f")));
+	}
+	if ((path === "/run" || path === "/score") && post) {
+		const p = player(q);
+		if (!p) return json(r, 403);
+		const id = String(p.id), m = await body(q), day = Math.floor(Number(m?.day) || 0);
+		store.touch(id, cleanName(p.first_name), p.language_code ?? "en", sourceOf(p.start));
+		if (path === "/run") {
+			const run = board.open(id, day);
+			return run ? json(r, 200, { id: run }) : json(r, 400);
+		}
+		if (!board.submit(id, String(m?.id), Number(m?.m))) return json(r, 400);
+		return json(r, 200, board.view(day ? "day" : "climb", day, id, false));
 	}
 	if (path === "/story" && post) {
 		const p = player(q);
