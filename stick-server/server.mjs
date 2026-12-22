@@ -113,6 +113,7 @@ var Rooms = class {
 				});
 			}
 			this.rooms.delete(k);
+			this.uncall(r);
 		}
 		for (const [k, t] of this.asked) if (now - t > 6e4) this.asked.delete(k);
 	}
@@ -177,6 +178,11 @@ var Rooms = class {
 		});
 		this.tellFriends(id);
 		if (m.room) this.join(c, String(m.room));
+		for (const r of this.rooms.values()) if (r.call === id && r.seats[0]?.c) conn.send({
+			t: "call",
+			code: r.code,
+			from: r.seats[0].p
+		});
 		return c;
 	}
 	friends(id) {
@@ -213,6 +219,22 @@ var Rooms = class {
 			case "invite":
 				this.invite(c, String(m.id));
 				return;
+			case "look":
+				if (ID.test(m.skin) && ID.test(m.hat)) {
+					c.skin = m.skin;
+					c.hat = m.hat;
+				}
+				return;
+			case "decline": {
+				const q = this.rooms.get(String(m.code));
+				if (!q || q.call !== c.id) return;
+				q.seats[0]?.c?.conn.send({
+					t: "declined",
+					late: !!m.late
+				});
+				if (!m.late) this.uncall(q);
+				return;
+			}
 			case "unfriend":
 				this.d.store.unfriend(c.id, String(m.id));
 				this.push(c.id);
@@ -336,6 +358,7 @@ var Rooms = class {
 		} else {
 			const o = r.seats[0];
 			this.sit(c, r);
+			this.uncall(r);
 			if (c.tg && !isGuest(o.p.id)) {
 				this.d.store.befriend(c.id, o.p.id);
 				this.push(c.id);
@@ -408,11 +431,28 @@ var Rooms = class {
 			return;
 		}
 		this.asked.set(key, now);
-		const r = this.create(c);
+		const r = this.create(c), here = [...this.online.get(id) ?? []], busy = here.length > 0 && here.every((q) => q.room?.live);
+		r.call = id;
+		for (const q of here) q.conn.send({
+			t: "call",
+			code: r.code,
+			from: this.player(c)
+		});
 		this.d.challenge(id, c.name, r.code).then((ok) => c.conn.send({
 			t: "invited",
-			ok
+			ok,
+			live: here.length > 0,
+			busy
 		}));
+	}
+	/** Takes the challenge off the friend's screens once it is answered or withdrawn. */
+	uncall(r) {
+		if (!r.call) return;
+		for (const c of this.online.get(r.call) ?? []) if (c.room !== r) c.conn.send({
+			t: "uncall",
+			code: r.code
+		});
+		r.call = void 0;
 	}
 	leave(c) {
 		const r = c.room, i = r ? r.seats.findIndex((s) => s.c === c) : -1;
@@ -428,6 +468,7 @@ var Rooms = class {
 			if (s.c) s.c.room = null;
 		}
 		this.rooms.delete(r.code);
+		this.uncall(r);
 	}
 	/** Connection lost. The seat is kept for a while: phones nap while the chat picker is open. */
 	drop(c) {
