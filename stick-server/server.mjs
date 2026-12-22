@@ -112,6 +112,14 @@ var Rooms = class {
 	isOnline(id) {
 		return this.online.has(id);
 	}
+	/** Ends every session of a player who asked to be forgotten, so nothing writes the record back. */
+	kick(id) {
+		for (const c of [...this.online.get(id) ?? []]) {
+			this.leave(c);
+			c.conn.close();
+		}
+		for (const r of this.rooms.values()) if (r.call === id) r.call = void 0;
+	}
 	sweep() {
 		const now = Date.now();
 		for (const id of this.online.keys()) this.clock(id);
@@ -516,6 +524,17 @@ const PER_MINUTE = 5;
 var Stories = class {
 	items = /* @__PURE__ */ new Map();
 	recent = /* @__PURE__ */ new Map();
+	constructor() {
+		setInterval(() => this.sweep(), 3e5).unref();
+	}
+	/** Pictures really disappear within the promised hour, even if nobody uploads a new one. */
+	sweep(now = Date.now()) {
+		for (const [k, v] of this.items) if (now - v.at > 33e5) this.items.delete(k);
+	}
+	forget(user) {
+		for (const [k, v] of this.items) if (v.user === user) this.items.delete(k);
+		this.recent.delete(user);
+	}
 	/** Returns the picture id, or an empty string when the player uploads too often. */
 	add(user, img, now = Date.now()) {
 		if (img.length < 4 || img[0] !== 255 || img[1] !== 216 || img[2] !== 255) throw new Error("not a jpeg");
@@ -528,7 +547,8 @@ var Stories = class {
 		const id = randomBytes(12).toString("hex");
 		this.items.set(id, {
 			img,
-			at: now
+			at: now,
+			user
 		});
 		return id;
 	}
@@ -637,6 +657,15 @@ var Store = class {
 		delete this.data.users[a]?.friends[b];
 		delete this.data.users[b]?.friends[a];
 		this.dirty = true;
+	}
+	/** Erases a player everywhere, other people's friend lists included. */
+	forget(id) {
+		const { users, days } = this.data;
+		delete users[id];
+		for (const u of Object.values(users)) delete u.friends[id];
+		for (const d of Object.values(days)) delete d[id];
+		this.dirty = true;
+		this.flush();
 	}
 	result(winner, loser) {
 		this.data.duels++;
@@ -859,6 +888,10 @@ async function handle(q, r) {
 		const m = await body(q);
 		if (m.op === "admin" && /^\d{1,16}$/.test(String(m.id))) store.setAdmin(String(m.id));
 		if (m.op === "touch") store.touch(String(m.id), String(m.name), String(m.lang), String(m.src));
+		if (m.op === "forget") {
+			rooms.kick(String(m.id));
+			store.forget(String(m.id));
+		}
 		if (m.op === "ack") pending.get(m.n)?.(!!m.ok);
 		return json(r, 200, m.op === "stats" ? store.stats() : {});
 	}
@@ -871,6 +904,15 @@ async function handle(q, r) {
 			...m ?? {},
 			un: p.username ?? ""
 		});
+		return json(r, 200);
+	}
+	if (path === "/forget" && post) {
+		const p = player(q);
+		if (!p) return json(r, 403);
+		const id = String(p.id);
+		rooms.kick(id);
+		stories.forget(id);
+		store.forget(id);
 		return json(r, 200);
 	}
 	if (path === "/admin" && !post) {
