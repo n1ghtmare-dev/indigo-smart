@@ -21,6 +21,7 @@ on:
       - 'portfolio/**'
       - 'portfolio2/**'
       - 'portfolio3/**'
+      - 'stick/**'
       - 'landing-root/**'
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
@@ -36,7 +37,7 @@ concurrency:
 env:
   SITE_ROOT: /var/www/indigosmart/data/www/indigosmart.ru
   # Все подпроекты, кроме корня. Каталог в репо = /<slug>/ на сайте.
-  SUBSITES: landing landing2 landing3 landing4 cosmograph cosmo portfolio portfolio2 portfolio3
+  SUBSITES: landing landing2 landing3 landing4 cosmograph cosmo portfolio portfolio2 portfolio3 stick
 
 jobs:
   deploy:
