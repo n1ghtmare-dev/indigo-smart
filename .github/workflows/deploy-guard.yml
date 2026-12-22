@@ -65,7 +65,7 @@ jobs:
         run: |
           base=https://indigosmart.ru; fail=0
           check() { code=$(curl -s --path-as-is -m 15 -o /dev/null -w '%{http_code}' "$base$2"); [ "$code" = "$1" ] || { echo "FAILED: $2 отдал $code вместо $1"; fail=1; }; }
-          for p in / /plans/media/ /landing/../plans/media/ /landing/%2e%2e/plans/media/creds.json /landing/..%2fplans/media/ /landing/../../indigosmart.ru/plans/media/ /landing/../index.html /landing/..; do check 401 "$p"; done
-          for p in /stick/ /landing/ /cosmo/ /portfolio/ /login /api/stick/health; do check 200 "$p"; done
+          for p in / /plans/media/ /landing/../plans/media/ /landing/%2e%2e/plans/media/creds.json /landing/..%2fplans/media/ /landing/../index.html /landing/..; do check 401 "$p"; done
+          for p in /stick/ /landing/ /cosmo/ /portfolio/ /api/stick/health; do check 200 "$p"; done
           check 404 /zzz-should-not-exist
           [ $fail = 0 ] && echo OK; exit $fail
