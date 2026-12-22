@@ -45,6 +45,12 @@ h1{font-size:clamp(67px,8.5vw,124px);margin:18px 0 24px -.045em;white-space:nowr
 .drawing{position:relative;display:grid;place-items:center;isolation:isolate;mix-blend-mode:multiply}
 .drawing:before{content:"";position:absolute;inset:0;background-image:radial-gradient(#9da4b2 .8px,transparent 1px);background-size:18px 18px;mask-image:radial-gradient(ellipse,#000 38%,transparent 73%)}
 .drawing img{position:relative;width:87%;height:auto;filter:contrast(1.035);mask-image:linear-gradient(black 99%,transparent)}
+.drawing canvas{position:absolute;inset:0;width:100%;height:100%;mask-image:linear-gradient(#000 88%,transparent);animation:show .6s both}
+.drawing.live{mix-blend-mode:normal;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.drawing.live.grab{cursor:grabbing}
+.drawing.live:before{opacity:.6}
+.drawing.live img{visibility:hidden}
+@keyframes show{from{opacity:0}}
 
 /* Selected work */
 .section{border-top:1px solid var(--line);padding:clamp(36px,3vw,52px) 0 clamp(58px,6vw,88px)}

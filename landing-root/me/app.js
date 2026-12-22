@@ -1,3 +1,14 @@
+// Живая волна на первом экране; пока она не готова или не поддерживается, видна картинка
+const drawing = document.querySelector('.drawing');
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData &&
+    document.createElement('canvas').getContext('webgl2')) {
+  import('./wave.js').then(({ start }) => start({
+    box: drawing,
+    onReady: () => drawing.classList.add('live'),
+    onFail: () => drawing.classList.remove('live')
+  })).catch(console.error);
+}
+
 const menu = document.querySelector('#menu');
 const toggle = document.querySelector('.toggle');
 
