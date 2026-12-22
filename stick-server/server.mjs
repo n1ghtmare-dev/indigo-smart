@@ -86,6 +86,53 @@ var Board = class {
 		};
 	}
 };
+// server/news.ts
+/** A crowd arrives as one message with this many names. */
+const SHOWN = 15;
+/** The game reports the phone type and the username a moment after the first visit. */
+const SETTLE = 4e3;
+const GAP = 1e4;
+const RETRY = 6e4;
+var News = class {
+	busy = false;
+	next = 0;
+	store;
+	send;
+	constructor(store, send) {
+		this.store = store;
+		this.send = send;
+	}
+	/** Called every few seconds. Players leave the queue only after Telegram has accepted the message. */
+	async tick(linked, now = Date.now()) {
+		const { users, admin, news } = this.store.data;
+		if (!linked || !admin || this.busy || now < this.next) return;
+		const ids = news.filter((id) => users[id] && now - users[id].at >= SETTLE);
+		if (!ids.length) return;
+		this.busy = true;
+		try {
+			const fresh = ids.slice(0, SHOWN).map((id) => {
+				const u = users[id];
+				return {
+					id,
+					name: u.name,
+					un: u.un ?? "",
+					src: u.src,
+					plat: u.plat ?? "",
+					lang: u.lang
+				};
+			});
+			const ok = await this.send({
+				fresh,
+				more: ids.length - fresh.length,
+				users: Object.keys(users).length
+			});
+			if (ok) this.store.told(ids);
+			this.next = now + (ok ? GAP : RETRY);
+		} finally {
+			this.busy = false;
+		}
+	}
+};
 // server/rooms.ts
 /** Duel rooms. Clients simulate themselves; the server pairs them, relays and keeps the score. */
 const ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -567,7 +614,8 @@ var Store = class {
 		users: {},
 		duels: 0,
 		days: {},
-		log: {}
+		log: {},
+		news: []
 	};
 	constructor(file) {
 		this.file = file;
@@ -581,6 +629,7 @@ var Store = class {
 	}
 	/** Creates or refreshes a player; the traffic source is remembered only once. */
 	touch(id, name, lang, src = "") {
+		if (!this.data.users[id] && id !== this.data.admin) this.data.news.push(id);
 		const now = Date.now(), u = this.data.users[id] ??= {
 			name,
 			lang: "en",
@@ -662,6 +711,7 @@ var Store = class {
 	forget(id) {
 		const { users, days } = this.data;
 		delete users[id];
+		this.data.news = this.data.news.filter((n) => n !== id);
 		for (const u of Object.values(users)) delete u.friends[id];
 		for (const d of Object.values(days)) delete d[id];
 		this.dirty = true;
@@ -687,6 +737,11 @@ var Store = class {
 			duels: this.data.duels,
 			sources: [...by].sort((a, b) => b[1] - a[1]).slice(0, 30)
 		};
+	}
+	told(ids) {
+		const s = new Set(ids);
+		this.data.news = this.data.news.filter((id) => !s.has(id));
+		this.dirty = true;
 	}
 	setAdmin(id) {
 		this.data.admin = id;
@@ -756,26 +811,32 @@ const store = new Store(join(dir, "db.json"));
 let agent = null;
 let seq = 0;
 const pending = /* @__PURE__ */ new Map();
-function challenge(to, from, code, waiting = false) {
+/** Asks the bot to send something and resolves to whether Telegram has accepted it. */
+function ask(m, ms) {
 	if (!agent) return Promise.resolve(false);
 	const n = ++seq;
 	agent.write(`data: ${JSON.stringify({
 		n,
-		to,
-		from,
-		code,
-		waiting,
-		ru: store.data.users[to]?.lang === "ru"
+		...m
 	})}\n\n`);
 	return new Promise((ok) => {
 		const done = (v) => {
 			clearTimeout(timer);
 			pending.delete(n);
 			ok(v);
-		}, timer = setTimeout(() => done(false), 9e3);
+		}, timer = setTimeout(() => done(false), ms);
 		pending.set(n, done);
 	});
 }
+const challenge = (to, from, code, waiting = false) => ask({
+	to,
+	from,
+	code,
+	waiting,
+	ru: store.data.users[to]?.lang === "ru"
+}, 9e3);
+const news = new News(store, (m) => ask({ news: m }, 12e4));
+setInterval(() => void news.tick(!!agent), 3e3);
 function isAgent(q) {
 	const a = Buffer.from(q.headers.authorization ?? ""), b = Buffer.from("Bearer " + agentKey);
 	return !!agentKey && a.length === b.length && timingSafeEqual(a, b);
