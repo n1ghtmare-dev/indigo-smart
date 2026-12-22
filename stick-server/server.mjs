@@ -96,13 +96,25 @@ var Rooms = class {
 	rooms = /* @__PURE__ */ new Map();
 	online = /* @__PURE__ */ new Map();
 	asked = /* @__PURE__ */ new Map();
+	/** When each online player's time was last written down. */
+	since = /* @__PURE__ */ new Map();
 	d;
 	constructor(d) {
 		this.d = d;
 		setInterval(() => this.sweep(), 6e4).unref();
 	}
+	/** Moves the seconds since the last call into the player's total. */
+	clock(id) {
+		const now = Date.now(), t = this.since.get(id), set = this.online.get(id);
+		if (t && set && [...set].some((c) => !c.away)) this.d.store.spend(id, Math.min(90, (now - t) / 1e3));
+		this.since.set(id, now);
+	}
+	isOnline(id) {
+		return this.online.has(id);
+	}
 	sweep() {
 		const now = Date.now();
+		for (const id of this.online.keys()) this.clock(id);
 		for (const [k, r] of this.rooms) {
 			if (r.live || now - r.at < 27e5) continue;
 			for (const s of r.seats) if (s.c) {
@@ -167,7 +179,10 @@ var Rooms = class {
 			room: null
 		};
 		if (u) this.d.store.touch(id, name, u.language_code ?? "en", sourceOf(u.start));
-		if (!this.online.has(id)) this.online.set(id, /* @__PURE__ */ new Set());
+		if (!this.online.has(id)) {
+			this.online.set(id, /* @__PURE__ */ new Set());
+			this.since.set(id, Date.now());
+		}
 		this.online.get(id).add(c);
 		conn.send({
 			t: "me",
@@ -218,6 +233,10 @@ var Rooms = class {
 				return;
 			case "invite":
 				this.invite(c, String(m.id));
+				return;
+			case "away":
+				this.clock(c.id);
+				c.away = !!m.on;
 				return;
 			case "look":
 				if (ID.test(m.skin) && ID.test(m.hat)) {
@@ -473,9 +492,11 @@ var Rooms = class {
 	/** Connection lost. The seat is kept for a while: phones nap while the chat picker is open. */
 	drop(c) {
 		const set = this.online.get(c.id);
+		this.clock(c.id);
 		set?.delete(c);
 		if (set && !set.size) {
 			this.online.delete(c.id);
+			this.since.delete(c.id);
 			this.tellFriends(c.id);
 		}
 		const r = c.room, s = r?.seats.find((q) => q.c === c);
@@ -517,14 +538,16 @@ var Stories = class {
 	}
 };
 // server/store.ts
-/** Tiny JSON database: enough for tens of thousands of players, written atomically. */
+/** The owner thinks in Moscow days. */
+const dayOf = (ms) => Math.floor((ms + 108e5) / 864e5);
 var Store = class {
 	file;
 	dirty = false;
 	data = {
 		users: {},
 		duels: 0,
-		days: {}
+		days: {},
+		log: {}
 	};
 	constructor(file) {
 		this.file = file;
@@ -533,6 +556,7 @@ var Store = class {
 			...JSON.parse(readFileSync(file, "utf8"))
 		};
 		for (const u of Object.values(this.data.users)) u.wins ??= Object.values(u.friends).reduce((s, [w]) => s + w, 0);
+		for (const u of Object.values(this.data.users)) u.days ??= [.../* @__PURE__ */ new Set([dayOf(u.at), dayOf(u.seen)])];
 		setInterval(() => this.flush(), 3e3).unref();
 	}
 	/** Creates or refreshes a player; the traffic source is remembered only once. */
@@ -548,8 +572,47 @@ var Store = class {
 		u.name = name;
 		u.lang = /^(ru|uk|be|kk|ky|uz|tg|hy|az)/.test(lang) ? "ru" : "en";
 		u.seen = now;
+		const d = dayOf(now), days = u.days ??= [];
+		if (days[days.length - 1] !== d) {
+			days.push(d);
+			if (days.length > 180) days.shift();
+		}
 		this.dirty = true;
 		return u;
+	}
+	today(now = Date.now()) {
+		return this.data.log[dayOf(now)] ??= {
+			d: 0,
+			t: 0
+		};
+	}
+	/** Adds time spent in the game. */
+	spend(id, sec) {
+		const u = this.data.users[id];
+		if (!u || !(sec > 0)) return;
+		u.time = (u.time ?? 0) + sec;
+		u.seen = Date.now();
+		this.today().t += sec;
+		this.dirty = true;
+	}
+	/** Details the game reports about itself; everything is clamped, nothing is trusted for the leaderboards. */
+	report(id, m) {
+		const u = this.data.users[id], num = (v, max) => typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : 0;
+		if (!u) return;
+		if (typeof m.un === "string") u.un = /^\w{3,32}$/.test(m.un) ? m.un : void 0;
+		if (typeof m.plat === "string" && /^[a-z_]{2,16}$/.test(m.plat)) u.plat = m.plat;
+		if (m.open) u.opens = (u.opens ?? 0) + 1;
+		if (Array.isArray(m.pr)) {
+			const [lv, stars, drops, jumps, pops] = m.pr;
+			u.pr = {
+				lv: num(lv, 2 ** 30 - 1),
+				stars: num(stars, 90),
+				drops: num(drops, 1e7),
+				jumps: num(jumps, 1e8),
+				pops: num(pops, 1e7)
+			};
+		}
+		this.dirty = true;
 	}
 	/** Keeps the best result; `day` is 0 outside the daily route. */
 	score(id, metres, day, at) {
@@ -577,6 +640,7 @@ var Store = class {
 	}
 	result(winner, loser) {
 		this.data.duels++;
+		this.today().d++;
 		const w = this.data.users[winner]?.friends[loser], l = this.data.users[loser]?.friends[winner];
 		if (w) w[0]++;
 		const u = this.data.users[winner];
@@ -593,6 +657,47 @@ var Store = class {
 			active: all.filter((u) => u.seen > day).length,
 			duels: this.data.duels,
 			sources: [...by].sort((a, b) => b[1] - a[1]).slice(0, 30)
+		};
+	}
+	setAdmin(id) {
+		this.data.admin = id;
+		this.dirty = true;
+	}
+	/** Everything the owner's dashboard shows. */
+	admin(online) {
+		const { users, log, duels } = this.data, today = dayOf(Date.now());
+		return {
+			now: Date.now(),
+			today,
+			duels,
+			log: Object.entries(log).map(([d, v]) => [
+				+d,
+				v.d,
+				Math.round(v.t)
+			]),
+			users: Object.entries(users).map(([id, u]) => ({
+				id,
+				name: u.name,
+				un: u.un ?? "",
+				lang: u.lang,
+				src: u.src,
+				plat: u.plat ?? "",
+				at: u.at,
+				seen: u.seen,
+				on: online(id),
+				days: u.days ?? [],
+				opens: u.opens ?? 0,
+				time: Math.round(u.time ?? 0),
+				lv: u.pr?.lv ?? 0,
+				stars: u.pr?.stars ?? 0,
+				drops: u.pr?.drops ?? 0,
+				jumps: u.pr?.jumps ?? 0,
+				pops: u.pr?.pops ?? 0,
+				best: u.best?.[0] ?? 0,
+				wins: u.wins ?? 0,
+				losses: Object.values(u.friends).reduce((s, [, l]) => s + l, 0),
+				friends: Object.keys(u.friends).map((f) => users[f]?.name).filter(Boolean)
+			})).sort((a, b) => b.seen - a.seen).slice(0, 5e3)
 		};
 	}
 	flush() {
@@ -752,6 +857,7 @@ async function handle(q, r) {
 			});
 		}
 		const m = await body(q);
+		if (m.op === "admin" && /^\d{1,16}$/.test(String(m.id))) store.setAdmin(String(m.id));
 		if (m.op === "touch") store.touch(String(m.id), String(m.name), String(m.lang), String(m.src));
 		if (m.op === "ack") pending.get(m.n)?.(!!m.ok);
 		return json(r, 200, m.op === "stats" ? store.stats() : {});
@@ -760,7 +866,17 @@ async function handle(q, r) {
 		const p = player(q);
 		if (!p) return json(r, 403);
 		store.touch(String(p.id), cleanName(p.first_name), p.language_code ?? "en", sourceOf(p.start));
+		const m = await body(q).catch(() => null);
+		store.report(String(p.id), {
+			...m ?? {},
+			un: p.username ?? ""
+		});
 		return json(r, 200);
+	}
+	if (path === "/admin" && !post) {
+		const p = player(q);
+		if (!p || !store.data.admin || String(p.id) !== store.data.admin) return json(r, 403);
+		return json(r, 200, store.admin((id) => rooms.isOnline(id)));
 	}
 	if (path === "/board" && !post) {
 		const kind = u.searchParams.get("b");
