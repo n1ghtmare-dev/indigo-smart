@@ -137,6 +137,14 @@ var Rooms = class {
 		};
 	}
 	hello(conn, m) {
+		if (m.v !== 2) {
+			conn.send({
+				t: "err",
+				e: "auth"
+			});
+			conn.close();
+			return null;
+		}
 		const u = m.init ? verifyInit(String(m.init), this.d.token) : null;
 		if (m.init && !u) {
 			conn.send({
@@ -225,31 +233,25 @@ var Rooms = class {
 				break;
 			case "dead":
 				if (r.live && m.round === r.round && Date.now() >= r.startAt && !me.dead) {
-					me.dead = Date.now();
+					me.dead = Math.max(1, num(m.k, 1e6));
 					me.m = Math.round(Math.max(0, num(m.m, 99999)));
 					this.judge(r);
 				}
 				break;
-			case "m": {
-				if (!r.live || m.r !== r.round || !Array.isArray(m.s) || !m.s.length) break;
-				const s = m.s.slice(-30).map((q) => Array.from({ length: 8 }, (_, k) => num(q?.[k], 1e7)));
-				if (!me.dead) me.m = Math.round(Math.max(0, Math.min(99999, s[s.length - 1][7])));
+			case "n":
+				if (!r.live || m.r !== r.round || !Array.isArray(m.q) || !Array.isArray(m.s)) break;
+				if (!me.dead) me.m = Math.round(Math.max(0, num(m.m, 99999)));
 				peer?.send({
-					t: "m",
+					t: "n",
 					r: m.r,
-					s
+					k: num(m.k, 1e6),
+					a: num(m.a, 1e5),
+					f: num(m.f, 1e5),
+					l: num(m.l, 1e4),
+					m: me.m,
+					q: m.q.slice(0, 40).map((q) => Array.from({ length: 5 }, (_, k) => num(q?.[k], 1e6))),
+					s: m.s.slice(0, 8).map((v) => num(v, 1e7))
 				});
-				break;
-			}
-			case "hit":
-				if (r.live) peer?.send({
-					t: "hit",
-					x: num(m.x, 1),
-					y: num(m.y, 1)
-				});
-				break;
-			case "ink":
-				if (r.live) peer?.send({ t: "ink" });
 				break;
 			case "emo": peer?.send({
 				t: "emo",
@@ -366,14 +368,14 @@ var Rooms = class {
 		};
 		for (const s of r.seats) s.c?.conn.send(m);
 	}
-	/** A short grace window makes near-simultaneous deaths fair: the higher blob wins. */
+	/** Deaths are compared by the shared match clock, not by whose message was faster. */
 	judge(r) {
 		if (r.timer) return;
 		r.timer = setTimeout(() => {
 			const [a, b] = r.seats;
-			const w = !a.dead ? 0 : !b.dead ? 1 : a.m !== b.m ? +(b.m > a.m) : +(b.dead > a.dead);
+			const w = !a.dead ? 0 : !b.dead ? 1 : a.dead !== b.dead ? +(b.dead > a.dead) : +(b.m > a.m);
 			this.finish(r, w);
-		}, 260);
+		}, 400);
 	}
 	finish(r, w, forfeit = false) {
 		if (!r.live) return;
