@@ -15,11 +15,16 @@ function verifyInit(init, token, now = Date.now() / 1e3) {
 	if (!(now - Number(q.get("auth_date")) < MAX_AGE)) return null;
 	try {
 		const u = JSON.parse(q.get("user") ?? "");
-		return Number.isSafeInteger(u.id) ? u : null;
+		return Number.isSafeInteger(u.id) ? {
+			...u,
+			start: q.get("start_param") ?? ""
+		} : null;
 	} catch {
 		return null;
 	}
 }
+/** Traffic source from a startapp parameter; duel invitations count as friends. */
+const sourceOf = (start = "") => /^d_[A-Z0-9]{6}$/.test(start) ? "friend" : /^[a-z0-9-]{1,24}$/.test(start) ? start : "app";
 const cleanName = (s) => String(s).replace(/[\p{C}<>&]/gu, "").trim().slice(0, 24) || "???";
 // server/rooms.ts
 /** Duel rooms. Clients simulate themselves; the server pairs them, relays and keeps the score. */
@@ -92,7 +97,7 @@ var Rooms = class {
 			hat: ID.test(m.hat) ? m.hat : "",
 			room: null
 		};
-		if (u) this.d.store.touch(id, name, u.language_code ?? "en", "app");
+		if (u) this.d.store.touch(id, name, u.language_code ?? "en", sourceOf(u.start));
 		if (!this.online.has(id)) this.online.set(id, /* @__PURE__ */ new Set());
 		this.online.get(id).add(c);
 		conn.send({
@@ -379,6 +384,35 @@ var Rooms = class {
 		}, this.d.grace ?? 9e3);
 	}
 };
+// server/stories.ts
+/** Short-lived story pictures. Telegram downloads one right after upload, so memory is enough. */
+const TTL = 36e5;
+const MAX = 120;
+const PER_MINUTE = 5;
+var Stories = class {
+	items = /* @__PURE__ */ new Map();
+	recent = /* @__PURE__ */ new Map();
+	/** Returns the picture id, or an empty string when the player uploads too often. */
+	add(user, img, now = Date.now()) {
+		if (img.length < 4 || img[0] !== 255 || img[1] !== 216 || img[2] !== 255) throw new Error("not a jpeg");
+		for (const [k, v] of this.recent) if (now - v[v.length - 1] > 6e4) this.recent.delete(k);
+		const times = (this.recent.get(user) ?? []).filter((t) => now - t < 6e4);
+		if (times.length >= PER_MINUTE) return "";
+		this.recent.set(user, [...times, now]);
+		for (const [k, v] of this.items) if (now - v.at > TTL || this.items.size >= MAX) this.items.delete(k);
+		else break;
+		const id = randomBytes(12).toString("hex");
+		this.items.set(id, {
+			img,
+			at: now
+		});
+		return id;
+	}
+	get(id, now = Date.now()) {
+		const v = this.items.get(id);
+		return v && now - v.at <= TTL ? v.img : null;
+	}
+};
 // server/store.ts
 /** Tiny JSON database: enough for tens of thousands of players, written atomically. */
 var Store = class {
@@ -493,6 +527,7 @@ function isAgent(q) {
 	const a = Buffer.from(q.headers.authorization ?? ""), b = Buffer.from("Bearer " + agentKey);
 	return !!agentKey && a.length === b.length && timingSafeEqual(a, b);
 }
+const stories = new Stories();
 const rooms = new Rooms({
 	store,
 	token: env.BOT_TOKEN ?? "",
@@ -551,6 +586,21 @@ function stream(r, onClose) {
 	r.on("close", onClose);
 	r.on("error", onClose);
 }
+/** The player behind `Authorization: tma <initData>`. */
+const player = (q) => {
+	const a = q.headers.authorization ?? "";
+	return a.startsWith("tma ") ? verifyInit(a.slice(4), env.BOT_TOKEN ?? "") : null;
+};
+async function binary(q, limit) {
+	const parts = [];
+	let size = 0;
+	for await (const c of q) {
+		size += c.length;
+		if (size > limit) throw new Error("too large");
+		parts.push(c);
+	}
+	return Buffer.concat(parts);
+}
 async function body(q) {
 	let s = "";
 	for await (const c of q) {
@@ -585,6 +635,27 @@ async function handle(q, r) {
 		if (m.op === "touch") store.touch(String(m.id), String(m.name), String(m.lang), String(m.src));
 		if (m.op === "ack") pending.get(m.n)?.(!!m.ok);
 		return json(r, 200, m.op === "stats" ? store.stats() : {});
+	}
+	if (path === "/visit" && post) {
+		const p = player(q);
+		if (!p) return json(r, 403);
+		store.touch(String(p.id), cleanName(p.first_name), p.language_code ?? "en", sourceOf(p.start));
+		return json(r, 200);
+	}
+	if (path === "/story" && post) {
+		const p = player(q);
+		if (!p) return json(r, 403);
+		const id = stories.add(String(p.id), await binary(q, 6e5));
+		return id ? json(r, 200, { id }) : json(r, 429);
+	}
+	if (path.startsWith("/story/") && !post) {
+		const img = stories.get(path.slice(7).replace(/\.jpg$/, ""));
+		if (!img) return json(r, 404);
+		r.writeHead(200, {
+			"Content-Type": "image/jpeg",
+			"Content-Length": img.length
+		}).end(img);
+		return;
 	}
 	const sid = u.searchParams.get("sid") ?? "";
 	if (!/^[a-f0-9]{32}$/.test(sid)) return json(r, 400);
