@@ -1,0 +1,71 @@
+name: Deploy guard
+
+# Проверка кода панели в main.py бэкенда сайта (backend-guard/install_guard.py).
+# Если после перезапуска сайт не ответил, возвращается прежний файл.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend-guard/**'
+      - '.github/workflows/deploy-guard.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  BACKEND: /var/www/indigosmart/data/backend/src/smart_app
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -e
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          cat > ~/.ssh/config <<EOF
+          Host site
+            HostName $SSH_HOST
+            User $SSH_USER
+            Port $SSH_PORT
+            IdentityFile ~/.ssh/deploy_key
+            StrictHostKeyChecking no
+            UserKnownHostsFile /dev/null
+            LogLevel ERROR
+            ConnectTimeout 20
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Install
+        run: |
+          ssh site "cat > /tmp/install_guard.py" < backend-guard/install_guard.py
+          ssh site "export NVM_DIR=\"\$HOME/.nvm\"; . \"\$NVM_DIR/nvm.sh\"; nvm use 22 >/dev/null
+            alive() { for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 2; curl -sf -m 4 -o /dev/null http://127.0.0.1:8000/stick/ && return 0; done; return 1; }
+            r=\$(python3 /tmp/install_guard.py $BACKEND) || { echo \"\$r\"; exit 1; }
+            echo \"guard: \$r\"; [ \"\$r\" = changed ] || exit 0
+            pm2 restart indigosmart-api >/dev/null
+            alive && { echo 'backend OK'; exit 0; }
+            echo 'backend не поднялся, откатываю'
+            cp $BACKEND/main.py.before-guard $BACKEND/main.py
+            pm2 restart indigosmart-api >/dev/null; alive && echo 'откат OK'; exit 1"
+
+      - name: Smoke test
+        run: |
+          base=https://indigosmart.ru; fail=0
+          check() { code=$(curl -s --path-as-is -m 15 -o /dev/null -w '%{http_code}' "$base$2"); [ "$code" = "$1" ] || { echo "FAILED: $2 отдал $code вместо $1"; fail=1; }; }
+          for p in / /plans/media/ /landing/../plans/media/ /landing/%2e%2e/plans/media/creds.json /landing/..%2fplans/media/ /landing/../../indigosmart.ru/plans/media/ /landing/../index.html /landing/..; do check 401 "$p"; done
+          for p in /stick/ /landing/ /cosmo/ /portfolio/ /login /api/stick/health; do check 200 "$p"; done
+          check 404 /zzz-should-not-exist
+          [ $fail = 0 ] && echo OK; exit $fail
