@@ -28,9 +28,9 @@ const sourceOf = (start = "") => /^[dr]_[A-Z0-9]{6}$/.test(start) ? "friend" : /
 const cleanName = (s) => String(s).replace(/[\p{C}<>&]/gu, "").trim().slice(0, 24) || "???";
 // server/board.ts
 /** Leaderboards. Scores come from the client, so a run is opened first and its height is checked against the clock. */
-/** Nobody climbs faster: the best human runs stay under 10 m/s. */
+/** Nobody climbs faster: the best human runs stay under 10 m/s; the head start covers the powers that throw you up. */
 const MAX_SPEED = 20;
-const HEAD_START = 30;
+const HEAD_START = 60;
 const RUN_TTL = 108e5;
 const TOP = 50;
 const utcDay = (now) => Math.floor(now / 864e5);
@@ -693,7 +693,7 @@ var Rooms = class {
 		};
 	}
 	hello(conn, m) {
-		if (m.v !== 3) {
+		if (m.v !== 4) {
 			conn.send({
 				t: "err",
 				e: "auth"
