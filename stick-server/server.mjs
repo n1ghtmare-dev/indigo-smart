@@ -72,6 +72,8 @@ var Board = class {
 			v: value(id)
 		})).filter((q) => q.v[0] > 0).sort((a, b) => b.v[0] - a.v[0] || a.v[1] - b.v[1]);
 		const row = (q, i) => ({
+			k: this.store.keyOf(q.id),
+			look: this.store.lookOf(q.id),
 			n: i + 1,
 			name: users[q.id].name,
 			v: q.v[0],
@@ -133,6 +135,13 @@ var News = class {
 		}
 	}
 };
+/** Goo level by round time in seconds: identical on both phones without any traffic. */
+function duelGoo(t) {
+	const s = Math.max(0, t), k = Math.min(s, 80);
+	return 620 - (75 * k + 1.7 * k * k + (s - k) * 347);
+}
+/** Whether goo has covered everything a blob ever reached: such a blob is dead, even if its phone is silent. */
+const drowned = (metres, t) => duelGoo(t) < -20 - (metres + 1) * 30;
 // src/core/math.ts
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 // src/net/rank.ts
@@ -235,6 +244,9 @@ var Store = class {
 	file;
 	dirty = false;
 	codes = /* @__PURE__ */ new Map();
+	/** Profile keys both ways. */
+	keys = /* @__PURE__ */ new Map();
+	owners = /* @__PURE__ */ new Map();
 	/** An invited newcomer has started to play. */
 	onRef = () => {};
 	data = {
@@ -242,7 +254,8 @@ var Store = class {
 		duels: 0,
 		days: {},
 		log: {},
-		news: []
+		news: [],
+		salt: ""
 	};
 	constructor(file) {
 		this.file = file;
@@ -253,6 +266,11 @@ var Store = class {
 		for (const u of Object.values(this.data.users)) u.wins ??= Object.values(u.friends).reduce((s, [w]) => s + w, 0);
 		for (const u of Object.values(this.data.users)) u.days ??= [.../* @__PURE__ */ new Set([dayOf(u.at), dayOf(u.seen)])];
 		for (const [id, u] of Object.entries(this.data.users)) if (u.code) this.codes.set(u.code, id);
+		if (!this.data.salt) {
+			this.data.salt = randomBytes(16).toString("hex");
+			this.dirty = true;
+		}
+		for (const id of Object.keys(this.data.users)) this.keyOf(id);
 		setInterval(() => this.flush(), 3e3).unref();
 	}
 	/** Creates or refreshes a player; the traffic source and the inviter are remembered only once. */
@@ -297,6 +315,59 @@ var Store = class {
 		}
 		return u.code;
 	}
+	/** Public key of a profile. Unlike a plain hash it cannot be turned back into a Telegram id. */
+	keyOf(id) {
+		let k = this.keys.get(id);
+		if (!k) {
+			k = createHmac("sha256", this.data.salt).update(id).digest("hex").slice(0, 16);
+			this.keys.set(id, k);
+			this.owners.set(k, id);
+		}
+		return k;
+	}
+	byKey(k) {
+		const id = this.owners.get(k) ?? "";
+		return this.data.users[id] ? id : "";
+	}
+	lookOf(id) {
+		return this.data.users[id]?.look ?? [
+			"drop",
+			"",
+			""
+		];
+	}
+	setLook(id, look) {
+		const u = this.data.users[id];
+		if (u && String(u.look) !== String(look)) {
+			u.look = look;
+			this.dirty = true;
+		}
+	}
+	profile(id, viewer, online) {
+		const { users } = this.data, u = users[id], cups = u.cups ?? 0, vs = users[viewer]?.friends[id];
+		let lv = 0;
+		for (let b = u.pr?.lv ?? 0; b; b &= b - 1) lv++;
+		return {
+			k: this.keyOf(id),
+			name: u.name,
+			look: this.lookOf(id),
+			me: id === viewer,
+			fr: !!vs,
+			...vs ? {
+				on: online,
+				vs,
+				id
+			} : {},
+			...u.asks?.[viewer] ? { sent: true } : {},
+			cups,
+			peak: Math.max(u.peak ?? 0, cups),
+			place: cups ? 1 + Object.values(users).filter((q) => (q.cups ?? 0) > cups).length : 0,
+			climb: u.best?.[0] ?? 0,
+			lv,
+			stars: u.pr?.stars ?? 0,
+			wins: u.wins ?? 0
+		};
+	}
 	byCode(code) {
 		return this.codes.get(code) ?? "";
 	}
@@ -305,10 +376,12 @@ var Store = class {
 		return {
 			code: this.codeOf(id),
 			by: users[u?.by ?? ""]?.name ?? "",
+			...users[u?.by ?? ""] ? { byLook: this.lookOf(u.by) } : {},
 			list: (u?.refs ?? []).filter((r) => users[r]).slice(-100).map((r) => ({
 				k: alias(r, id),
 				name: users[r].name,
-				ok: !!users[r].ok
+				ok: !!users[r].ok,
+				look: this.lookOf(r)
 			}))
 		};
 	}
@@ -390,14 +463,15 @@ var Store = class {
 	asks(id) {
 		const { users } = this.data;
 		return Object.keys(users[id]?.asks ?? {}).filter((f) => users[f]).map((f) => ({
-			k: alias(f, id),
+			k: this.keyOf(f),
+			look: this.lookOf(f),
 			name: users[f].name,
 			cups: users[f].cups ?? 0
 		}));
 	}
 	/** Settles an offer by its key; returns the other player when they have become friends. */
 	answer(id, key, yes) {
-		const u = this.data.users[id], from = Object.keys(u?.asks ?? {}).find((f) => alias(f, id) === key);
+		const u = this.data.users[id], from = Object.keys(u?.asks ?? {}).find((f) => this.keyOf(f) === key);
 		if (!u || !from) return "";
 		delete u.asks[from];
 		this.dirty = true;
@@ -649,6 +723,11 @@ var Rooms = class {
 			room: null
 		};
 		if (u) this.d.store.touch(id, name, u.language_code ?? "en", sourceOf(u.start), this.inviter(u.start));
+		if (u) this.d.store.setLook(id, [
+			c.skin,
+			c.hat,
+			c.trail
+		]);
 		if (!this.online.has(id)) {
 			this.online.set(id, /* @__PURE__ */ new Set());
 			this.since.set(id, Date.now());
@@ -698,6 +777,8 @@ var Rooms = class {
 	friends(id) {
 		const { users } = this.d.store.data;
 		return Object.entries(users[id]?.friends ?? {}).filter(([f]) => users[f]).map(([f, [w, l]]) => ({
+			k: this.d.store.keyOf(f),
+			look: this.d.store.lookOf(f),
 			id: f,
 			name: users[f].name,
 			w,
@@ -736,7 +817,7 @@ var Rooms = class {
 				else this.unseek(c);
 				return;
 			case "pal":
-				this.pal(c);
+				this.pal(c, typeof m.k === "string" ? m.k : "");
 				return;
 			case "answer": {
 				const f = this.d.store.answer(c.id, String(m.k), !!m.yes);
@@ -760,6 +841,11 @@ var Rooms = class {
 					c.skin = m.skin;
 					c.hat = m.hat;
 					c.trail = ID.test(m.trail) ? m.trail : "";
+					if (c.tg) this.d.store.setLook(c.id, [
+						c.skin,
+						c.hat,
+						c.trail
+					]);
 				}
 				return;
 			case "decline": {
@@ -799,6 +885,7 @@ var Rooms = class {
 				break;
 			case "n":
 				if (!r.live || m.r !== r.round || !Array.isArray(m.q) || !Array.isArray(m.s)) break;
+				me.heard = Date.now();
 				if (!me.dead) me.m = Math.round(Math.max(0, num(m.m, 99999)));
 				peer?.send({
 					t: "n",
@@ -831,6 +918,7 @@ var Rooms = class {
 			live: false,
 			over: false,
 			startAt: 0,
+			ms: 0,
 			at: Date.now()
 		};
 		this.rooms.set(code, r);
@@ -859,7 +947,8 @@ var Rooms = class {
 			c,
 			again: false,
 			dead: 0,
-			m: 0
+			m: 0,
+			heard: 0
 		});
 		c.room = r;
 		r.at = Date.now();
@@ -933,7 +1022,9 @@ var Rooms = class {
 		r.over = false;
 		r.at = Date.now();
 		r.startAt = r.at + ms;
+		r.ms = ms;
 		for (const s of r.seats) {
+			s.heard = r.startAt;
 			s.dead = 0;
 			s.m = 0;
 			s.again = false;
@@ -952,17 +1043,18 @@ var Rooms = class {
 		if (r.timer) return;
 		r.timer = setTimeout(() => {
 			const [a, b] = r.seats;
-			const w = !a.dead ? 0 : !b.dead ? 1 : a.dead !== b.dead ? +(b.dead > a.dead) : +(b.m > a.m);
+			const now = Date.now(), gone = (s, o) => !s.dead && o.dead > 0 && now - s.heard > 1500 && (s.m <= o.m || drowned(s.m, o.dead / 120 - r.ms / 1e3));
+			const w = gone(a, b) ? 1 : gone(b, a) ? 0 : !a.dead ? 0 : !b.dead ? 1 : a.dead !== b.dead ? +(b.dead > a.dead) : +(b.m > a.m);
 			this.finish(r, w);
 		}, 400);
 	}
-	finish(r, w, forfeit = false) {
+	finish(r, w, quit) {
 		if (!r.live) return;
 		clearTimeout(r.timer);
 		r.timer = void 0;
 		r.live = false;
 		r.at = Date.now();
-		r.score[w] = forfeit ? 2 : r.score[w] + 1;
+		r.score[w] = quit ? 2 : r.score[w] + 1;
 		r.over = r.score[w] >= 2;
 		const cups = r.over && r.rnd ? this.rate(r, w) : null;
 		for (const s of r.seats) s.c?.conn.send({
@@ -971,6 +1063,7 @@ var Rooms = class {
 			score: r.score,
 			m: [r.seats[0].m, r.seats[1].m],
 			over: r.over,
+			...quit ? { quit } : {},
 			...cups
 		});
 		if (r.over) {
@@ -1041,7 +1134,8 @@ var Rooms = class {
 				c,
 				again: false,
 				dead: 0,
-				m: 0
+				m: 0,
+				heard: 0
 			});
 			c.room = r;
 		}
@@ -1072,12 +1166,20 @@ var Rooms = class {
 			diff: w ? [d.lost, d.won] : [d.won, d.lost]
 		};
 	}
-	pal(c) {
-		const { store } = this.d, to = c.last ?? "", users = store.data.users;
-		if (!c.tg || !to || isGuest(to) || !users[to] || users[c.id]?.friends[to]) return;
+	/** To the last rival, or to anyone by the key from the profile. */
+	pal(c, key) {
+		const { store } = this.d, to = key ? store.byKey(key) : c.last ?? "", users = store.data.users;
+		if (!c.tg || !to || to === c.id || isGuest(to) || !users[to] || users[c.id]?.friends[to]) return;
 		if (users[c.id]?.asks?.[to]) {
 			store.befriend(c.id, to);
 			this.united(c.id, to);
+			return;
+		}
+		if (key && (c.offers = (c.offers ?? 0) + 1) > 10) {
+			c.conn.send({
+				t: "err",
+				e: "wait"
+			});
 			return;
 		}
 		const fresh = store.ask(c.id, to), here = this.online.get(to);
@@ -1092,7 +1194,7 @@ var Rooms = class {
 			s: "wants",
 			name: c.name
 		});
-		if (!here && fresh) this.d.note?.("pal", to, c.name);
+		if (!here && fresh && !key) this.d.note?.("pal", to, c.name);
 	}
 	united(a, b) {
 		const { users } = this.d.store.data;
@@ -1140,7 +1242,7 @@ var Rooms = class {
 		});
 		r.call = void 0;
 	}
-	leave(c) {
+	leave(c, quit = "left") {
 		const r = c.room, i = r ? r.seats.findIndex((s) => s.c === c) : -1;
 		if (!r || i < 0) {
 			c.room = null;
@@ -1148,7 +1250,7 @@ var Rooms = class {
 		}
 		if (r.seats.length === 2 && r.round > 0 && !r.over) {
 			r.live = true;
-			this.finish(r, 1 - i, true);
+			this.finish(r, 1 - i, quit);
 		}
 		clearTimeout(r.timer);
 		r.seats[1 - i]?.c?.conn.send({ t: "left" });
@@ -1175,7 +1277,7 @@ var Rooms = class {
 		s.c = null;
 		if (r.seats.length === 2) s.gone = setTimeout(() => {
 			s.c = c;
-			this.leave(c);
+			this.leave(c, "lost");
 		}, this.d.grace ?? 9e3);
 	}
 };
@@ -1427,6 +1529,10 @@ async function handle(q, r) {
 			"rank"
 		].includes(kind)) return json(r, 400);
 		return json(r, 200, board.view(kind, Number(u.searchParams.get("day")) || 0, String(player(q)?.id ?? ""), u.searchParams.has("f")));
+	}
+	if (path === "/profile" && !post) {
+		const id = store.byKey(u.searchParams.get("k") ?? "");
+		return id ? json(r, 200, store.profile(id, String(player(q)?.id ?? ""), rooms.isOnline(id))) : json(r, 404);
 	}
 	if ((path === "/run" || path === "/score") && post) {
 		const p = player(q);
