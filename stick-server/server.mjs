@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { readFile, rename, writeFile } from "node:fs/promises";
 // server/auth.ts
 const MAX_AGE = 259200;
 /** Validates Mini App initData: https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app */
@@ -26,6 +27,2683 @@ function verifyInit(init, token, now = Date.now() / 1e3) {
 /** Traffic source from a startapp parameter; duel invitations and personal links count as friends. */
 const sourceOf = (start = "") => /^[dr]_[A-Z0-9]{6}$/.test(start) ? "friend" : /^[a-z0-9-]{1,24}$/.test(start) ? start : "app";
 const cleanName = (s) => String(s).replace(/[\p{C}<>&]/gu, "").trim().slice(0, 24) || "???";
+// src/core/dmath.ts
+/**
+* Portable math for the simulation. Browsers are free to round Math.sin, cos, exp and hypot
+* differently, which would slowly tear two phones apart in a duel. Plain arithmetic and sqrt are
+* exact by the standard, so these versions give identical bits everywhere.
+*/
+const HALF_PI_HI = 1.5707963267341256;
+const HALF_PI_LO = 6077100506506192e-26;
+const LN2 = .6931471805599453;
+function sinK(r) {
+	const z = r * r;
+	return r + r * z * (-.16666666666666632 + z * (.00833333333332249 + z * (-.0001984126982985795 + z * (27557313707070068e-22 + z * (-2.5050760253406863e-8 + z * 158969099521155e-24)))));
+}
+function cosK(r) {
+	const z = r * r;
+	return 1 - .5 * z + z * z * (.0416666666666666 + z * (-.001388888888887411 + z * (2480158728947673e-20 + z * (-2.7557314351390663e-7 + z * (2.087572321298175e-9 - z * 11359647557788195e-27)))));
+}
+function quadrant(x, shift) {
+	const k = Math.round(x / 1.5707963267948966), r = x - k * HALF_PI_HI - k * HALF_PI_LO, q = ((k + shift) % 4 + 4) % 4;
+	return q === 0 ? sinK(r) : q === 1 ? cosK(r) : q === 2 ? -sinK(r) : -cosK(r);
+}
+const dsin = (x) => quadrant(x, 0);
+const dcos = (x) => quadrant(x, 1);
+function dexp(x) {
+	const k = Math.round(x / LN2), r = x - k * LN2;
+	let sum = 1, term = 1;
+	for (let i = 1; i < 16; i++) {
+		term *= r / i;
+		sum += term;
+	}
+	for (let i = 0; i < k; i++) sum *= 2;
+	for (let i = 0; i > k; i--) sum *= .5;
+	return sum;
+}
+const hyp = (x, y) => Math.sqrt(x * x + y * y);
+// src/core/math.ts
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => t * t * (3 - 2 * t);
+/** mulberry32: tiny, fast, deterministic across devices. */
+function rng(seed) {
+	let s = seed >>> 0;
+	return () => {
+		s = s + 0x6d2b79f5 >>> 0;
+		let t = s;
+		t = Math.imul(t ^ t >>> 15, t | 1);
+		t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+		return ((t ^ t >>> 14) >>> 0) / 4294967296;
+	};
+}
+const hash2 = (x, y, s = 0) => {
+	let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(s | 0, 607000170);
+	h = Math.imul(h ^ h >>> 13, 0x4bf19f61);
+	return (h ^ h >>> 16) >>> 0;
+};
+/** Smooth 2D value noise in 0..1. */
+function noise2(x, y, s = 0) {
+	const ix = Math.floor(x), iy = Math.floor(y);
+	const fx = smooth(x - ix), fy = smooth(y - iy);
+	const h = (a, b) => hash2(ix + a, iy + b, s) / 4294967296;
+	return lerp(lerp(h(0, 0), h(1, 0), fx), lerp(h(0, 1), h(1, 1), fx), fy);
+}
+/** Goo level by round time in seconds: identical on both phones without any traffic. */
+function duelGoo(t) {
+	const s = Math.max(0, t), k = Math.min(s, 80);
+	return 620 - (75 * k + 1.7 * k * k + (s - k) * 347);
+}
+/** Whether goo has covered everything a blob ever reached: such a blob is dead, even if its phone is silent. */
+const drowned = (metres, t) => duelGoo(t) < -20 - (metres + 1) * 30;
+// src/game/shapes.ts
+/** Rounds the corners of a clockwise control polygon, resamples it evenly and makes it slightly organic. */
+function outline(ctrl, round = 34, jitter = 5, step = 26, seed = 1) {
+	const n = ctrl.length / 2;
+	const raw = [];
+	for (let i = 0; i < n; i++) {
+		const p = (i + n - 1) % n, q = (i + 1) % n;
+		const x = ctrl[i * 2], y = ctrl[i * 2 + 1];
+		const ax = ctrl[p * 2] - x, ay = ctrl[p * 2 + 1] - y, bx = ctrl[q * 2] - x, by = ctrl[q * 2 + 1] - y;
+		const la = hyp(ax, ay), lb = hyp(bx, by);
+		const r = Math.min(round, la * .46, lb * .46);
+		const x0 = x + ax / la * r, y0 = y + ay / la * r, x1 = x + bx / lb * r, y1 = y + by / lb * r;
+		for (let k = 0; k <= 5; k++) {
+			const t = k / 5, u = 1 - t;
+			raw.push(u * u * x0 + 2 * u * t * x + t * t * x1, u * u * y0 + 2 * u * t * y + t * t * y1);
+		}
+	}
+	const m = raw.length / 2;
+	let per = 0;
+	const len = [];
+	for (let i = 0; i < m; i++) {
+		const j = (i + 1) % m;
+		const l = hyp(raw[j * 2] - raw[i * 2], raw[j * 2 + 1] - raw[i * 2 + 1]);
+		len.push(l);
+		per += l;
+	}
+	const count = Math.max(8, Math.round(per / step));
+	const out = new Float32Array(count * 2);
+	let seg = 0, acc = 0;
+	for (let k = 0; k < count; k++) {
+		const d = k / count * per;
+		while (acc + len[seg] < d && seg < m - 1) acc += len[seg++];
+		const t = len[seg] > 0 ? (d - acc) / len[seg] : 0;
+		const j = (seg + 1) % m;
+		out[k * 2] = raw[seg * 2] + (raw[j * 2] - raw[seg * 2]) * t;
+		out[k * 2 + 1] = raw[seg * 2 + 1] + (raw[j * 2 + 1] - raw[seg * 2 + 1]) * t;
+	}
+	if (jitter > 0) {
+		const src = out.slice();
+		for (let k = 0; k < count; k++) {
+			const a = (k + count - 1) % count, b = (k + 1) % count;
+			const tx = src[b * 2] - src[a * 2], ty = src[b * 2 + 1] - src[a * 2 + 1], l = hyp(tx, ty) || 1;
+			const o = (noise2(src[k * 2] / 70, src[k * 2 + 1] / 70, seed) - .5) * 2 * jitter;
+			out[k * 2] += ty / l * o;
+			out[k * 2 + 1] -= tx / l * o;
+		}
+	}
+	return out;
+}
+const box = (w, h) => [
+	-w / 2,
+	-h / 2,
+	w / 2,
+	-h / 2,
+	w / 2,
+	h / 2,
+	-w / 2,
+	h / 2
+];
+/** Slab whose sides slant inwards towards the bottom, like the floating islands on the poster. */
+function slab(w, h, seed) {
+	const a = noise2(seed * 1.37, 3.1) - .5, b = noise2(seed * 2.11, 9.7) - .5;
+	const c = clamp(h * .35, 6, 70), t = Math.min(14, h * .12);
+	return [
+		-w / 2,
+		-h / 2 + a * t,
+		w / 2,
+		-h / 2 + b * t,
+		w / 2 - c * (.35 + b * .6),
+		h / 2 - b * t,
+		-w / 2 + c * (.35 + a * .6),
+		h / 2 + a * t
+	];
+}
+function ngon(r, n = 24, sq = 1) {
+	const p = [];
+	for (let i = 0; i < n; i++) p.push(dcos(i / n * TAU) * r, dsin(i / n * TAU) * r * sq);
+	return p;
+}
+// src/game/sim.ts
+/**
+* Deterministic game simulation. No DOM, no rendering: the browser, the level
+* solver and the tests all run exactly this code at a fixed 120 Hz step.
+*/
+const STEP = 1 / 120;
+const TERMINAL = 1750;
+const PLAYER_KEYS = [
+	"x",
+	"y",
+	"vx",
+	"vy",
+	"lx",
+	"ly",
+	"nx",
+	"ny",
+	"slide",
+	"charge",
+	"lock",
+	"launches",
+	"pcd",
+	"stuckT",
+	"airT"
+];
+/** Result registers of `closest`; reused to avoid allocations in the hot loop. */
+const hit = {
+	nx: 0,
+	ny: 0,
+	cx: 0,
+	cy: 0,
+	e: 0
+};
+/** Signed distance from a world point to the body outline; fills `hit` with world normal/contact. */
+function closest(b, wx, wy) {
+	const dx = wx - b.x, dy = wy - b.y;
+	const px = dx * b.ca + dy * b.sa, py = -dx * b.sa + dy * b.ca;
+	const p = b.pts, n = b.n;
+	let best = 1e18, bx = 0, by = 0, be = 0, inside = false;
+	let ax = p[n * 2 - 2], ay = p[n * 2 - 1];
+	for (let i = 0; i < n; i++) {
+		const cx = p[i * 2], cy = p[i * 2 + 1];
+		const ex = cx - ax, ey = cy - ay;
+		let t = ((px - ax) * ex + (py - ay) * ey) / (ex * ex + ey * ey);
+		t = t < 0 ? 0 : t > 1 ? 1 : t;
+		const qx = ax + ex * t, qy = ay + ey * t;
+		const d = (px - qx) * (px - qx) + (py - qy) * (py - qy);
+		if (d < best) {
+			best = d;
+			bx = qx;
+			by = qy;
+			be = i === 0 ? n - 1 : i - 1;
+		}
+		if (cy > py !== ay > py && px < (ax - cx) * (py - cy) / (ay - cy) + cx) inside = !inside;
+		ax = cx;
+		ay = cy;
+	}
+	const d = Math.sqrt(best) || 1e-6;
+	let nx = (px - bx) / d, ny = (py - by) / d;
+	if (inside) {
+		nx = -nx;
+		ny = -ny;
+	}
+	hit.nx = nx * b.ca - ny * b.sa;
+	hit.ny = nx * b.sa + ny * b.ca;
+	hit.cx = b.x + bx * b.ca - by * b.sa;
+	hit.cy = b.y + bx * b.sa + by * b.ca;
+	hit.e = be;
+	return inside ? -d : d;
+}
+/** Cheap rejection: is the point within `m` of the local bounds? */
+function near(b, wx, wy, m) {
+	const dx = wx - b.x, dy = wy - b.y;
+	if (dx * dx + dy * dy > (b.br + m) * (b.br + m)) return false;
+	const px = dx * b.ca + dy * b.sa, py = -dx * b.sa + dy * b.ca;
+	return px > b.x0 - m && px < b.x1 + m && py > b.y0 - m && py < b.y1 + m;
+}
+function makeBody(pts, x, y, a = 0, o = {}) {
+	const n = pts.length / 2;
+	let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, br = 0;
+	for (let i = 0; i < n; i++) {
+		const px = pts[i * 2], py = pts[i * 2 + 1];
+		x0 = Math.min(x0, px);
+		x1 = Math.max(x1, px);
+		y0 = Math.min(y0, py);
+		y1 = Math.max(y1, py);
+		br = Math.max(br, hyp(px, py));
+	}
+	const mats = new Uint8Array(n).fill(o.mat ?? 0);
+	for (const [side, f, t, m] of o.patch ?? []) for (let i = 0; i < n; i++) {
+		const j = (i + 1) % n;
+		const ex = pts[j * 2] - pts[i * 2], ey = pts[j * 2 + 1] - pts[i * 2 + 1], l = hyp(ex, ey);
+		const nx = ey / l, ny = -ex / l;
+		if ((side === "t" ? -ny : side === "b" ? ny : side === "l" ? -nx : nx) < .72) continue;
+		const mx = (pts[i * 2] + pts[j * 2]) / 2, my = (pts[i * 2 + 1] + pts[j * 2 + 1]) / 2;
+		const u = side === "t" || side === "b" ? (mx - x0) / (x1 - x0) : (my - y0) / (y1 - y0);
+		if (u >= f && u <= t) mats[i] = m;
+	}
+	return {
+		kind: o.kind ?? "solid",
+		pts,
+		mats,
+		n,
+		x0,
+		y0,
+		x1,
+		y1,
+		br,
+		crumble: !!o.crumble,
+		biome: o.biome ?? 0,
+		seed: o.seed ?? 1,
+		move: o.move ? {
+			dx: 0,
+			dy: 0,
+			ph: 0,
+			...o.move
+		} : void 0,
+		spin: o.spin ?? 0,
+		swing: o.swing ?? 0,
+		swingT: o.swingT ?? 4,
+		hx: x,
+		hy: y,
+		ha: a,
+		x,
+		y,
+		a,
+		ca: dcos(a),
+		sa: dsin(a),
+		px: x,
+		py: y,
+		pa: a,
+		vx: 0,
+		vy: 0,
+		w: 0,
+		off: false,
+		tm: 0,
+		st: 0
+	};
+}
+const laserOn = (l, t) => ((t / l.T + l.ph) % 1 + 1) % 1 < l.on;
+var Sim = class {
+	t = 0;
+	bodies = [];
+	hazards = [];
+	lasers = [];
+	picks = [];
+	cannons = [];
+	portals = [];
+	wells = [];
+	winds = [];
+	goal = null;
+	gravity = 1500;
+	/** Mid-air launches granted on every take-off (open world and climb). */
+	air = 0;
+	killY = 1e9;
+	dead = false;
+	won = false;
+	gems = 0;
+	events = [];
+	silent = false;
+	/** Climb powers: hits to survive, seconds of being untouchable, seconds of rocket flight. */
+	shield = 0;
+	guard = 0;
+	boost = 0;
+	/** Nothing kills any more: the round is decided. */
+	immune = false;
+	/** Everyone a returning platform must not trap; defaults to the only player. */
+	occupants = [this];
+	sin = dsin;
+	cos = dcos;
+	x = 0;
+	y = 0;
+	vx = 0;
+	vy = 0;
+	ox = 0;
+	oy = 0;
+	at = null;
+	/** Just came back to life here. */
+	grip = false;
+	cannon = null;
+	lastBody = null;
+	lx = 0;
+	ly = 0;
+	/** World contact normal while attached. */
+	nx = 0;
+	ny = -1;
+	slide = 0;
+	charge = 0;
+	lock = 0;
+	launches = 0;
+	pcd = 0;
+	stuckT = 0;
+	airT = 0;
+	spawn(x, y) {
+		this.x = this.ox = x;
+		this.y = this.oy = y;
+		this.vx = this.vy = this.slide = this.charge = this.lock = this.pcd = this.stuckT = this.airT = 0;
+		this.at = this.cannon = this.lastBody = null;
+		this.dead = this.won = this.grip = false;
+	}
+	/** Puts a resting blob on the surface of a block without any landing; even ice does not let it slip before the first jump. */
+	hold(b, nx, ny) {
+		const dx = this.x - b.x, dy = this.y - b.y;
+		this.at = b;
+		this.nx = nx;
+		this.ny = ny;
+		this.grip = true;
+		this.lx = dx * b.ca + dy * b.sa;
+		this.ly = -dx * b.sa + dy * b.ca;
+	}
+	emit(type, x, y, nx = 0, ny = 0, v = 0, body, id) {
+		if (!this.silent) this.events.push({
+			type,
+			x,
+			y,
+			nx,
+			ny,
+			v,
+			body,
+			id
+		});
+	}
+	gravityAt(x, y, out) {
+		out.x = 0;
+		out.y = this.gravity;
+		for (const w of this.wells) {
+			const dx = w.x - x, dy = w.y - y, d = hyp(dx, dy);
+			if (d < w.r) {
+				out.x = dx / d * w.g;
+				out.y = dy / d * w.g;
+				break;
+			}
+		}
+		for (const w of this.winds) if (Math.abs(x - w.x) < w.w / 2 && Math.abs(y - w.y) < w.h / 2) {
+			out.x += w.fx;
+			out.y += w.fy;
+		}
+	}
+	g = {
+		x: 0,
+		y: 0
+	};
+	canLaunch() {
+		return !this.dead && !this.won && (!!this.at || !!this.cannon || this.charge > 0);
+	}
+	/** Launch along a unit vector; power 0..1. */
+	launch(dx, dy, power) {
+		if (!this.canLaunch()) return false;
+		const v = 300 + 880 * clamp(power, 0, 1);
+		if (this.cannon) {
+			const c = this.cannon;
+			dx = dcos(c.a);
+			dy = dsin(c.a);
+			this.vx = dx * 1480;
+			this.vy = dy * 1480;
+			this.x = c.x + dx * 74;
+			this.y = c.y + dy * 74;
+			c.cd = .5;
+			this.cannon = null;
+			this.emit("fire", this.x, this.y, dx, dy, 1480);
+		} else if (this.at) {
+			const b = this.at;
+			const dn = dx * this.nx + dy * this.ny;
+			if (dn < .16) {
+				dx += this.nx * (.16 - dn);
+				dy += this.ny * (.16 - dn);
+				const l = hyp(dx, dy) || 1;
+				dx /= l;
+				dy /= l;
+			}
+			const rx = this.x - b.x, ry = this.y - b.y;
+			const f = b.kind === "rocket" ? .6 : .5;
+			this.vx = dx * v + (b.vx - b.w * ry) * f;
+			this.vy = dy * v + (b.vy + b.w * rx) * f;
+			if (b.kind === "barrel") {
+				b.vx -= dx * v * .32;
+				b.vy -= dy * v * .32;
+				b.w -= (rx * dy - ry * dx) * v * 6e-5;
+			}
+			this.at = null;
+			this.lastBody = b;
+			this.lock = .12;
+			this.emit("launch", this.x, this.y, dx, dy, v, b);
+		} else {
+			this.charge--;
+			this.vx = dx * v;
+			this.vy = dy * v;
+			this.launches++;
+			this.emit("air", this.x, this.y, dx, dy, v);
+			return true;
+		}
+		this.launches++;
+		this.charge = this.air;
+		this.stuckT = this.airT = 0;
+		return true;
+	}
+	/** Moving platforms are pure functions of time, which makes rewinding them trivial. */
+	pose(b) {
+		if (b.move) {
+			const m = b.move, ph = (this.t / m.T + m.ph) * TAU, k = .5 - .5 * dcos(ph), dk = Math.PI / m.T * dsin(ph);
+			b.x = b.hx + m.dx * k;
+			b.y = b.hy + m.dy * k;
+			b.vx = m.dx * dk;
+			b.vy = m.dy * dk;
+		}
+		if (b.spin) {
+			b.a = b.ha + b.spin * this.t;
+			b.w = b.spin;
+		}
+		if (b.swing) {
+			const f = TAU / b.swingT;
+			b.a = b.ha + b.swing * dsin(f * this.t);
+			b.w = b.swing * f * dcos(f * this.t);
+		}
+	}
+	/** Puts every platform where it belongs at the current time, after a rewind. */
+	settle() {
+		for (const b of this.bodies) if (b.move || b.spin || b.swing) {
+			this.pose(b);
+			b.ca = dcos(b.a);
+			b.sa = dsin(b.a);
+		}
+		for (const c of this.cannons) c.a = c.a0 + c.sweep * dsin(this.t / c.T * TAU);
+	}
+	moveBody(b, dt) {
+		b.px = b.x;
+		b.py = b.y;
+		b.pa = b.a;
+		if (b.crumble && b.tm > 0) {
+			b.tm -= dt;
+			if (b.tm <= 0) {
+				if (!b.off) {
+					b.off = true;
+					b.tm = 2.6;
+					this.emit("crumble", b.x, b.y, 0, 0, 0, b);
+				} else if (this.occupants.some((p) => near(b, p.x, p.y, 30))) b.tm = .2;
+				else {
+					b.off = false;
+					b.tm = 0;
+				}
+			}
+		}
+		if (b.kind === "barrel") {
+			const k = dexp(-.9 * dt);
+			b.vx = b.vx * k + (b.hx - b.x) * .9 * dt;
+			b.vy = b.vy * k + (b.hy - b.y) * .9 * dt;
+			b.w = b.w * k + (b.ha - b.a) * 1.6 * dt;
+			b.x += b.vx * dt;
+			b.y += b.vy * dt;
+			b.a += b.w * dt;
+		} else if (b.kind === "rocket") {
+			if (b.st === 1) {
+				b.tm += dt;
+				if (b.tm > .28) {
+					const s = Math.min(720, hyp(b.vx, b.vy) + 1500 * dt);
+					b.vx = dcos(b.ha) * s;
+					b.vy = dsin(b.ha) * s;
+					b.x += b.vx * dt;
+					b.y += b.vy * dt;
+					let crash = b.tm > 2.8;
+					for (const o of this.bodies) if (o !== b && !o.off && near(o, b.x, b.y, 50) && closest(o, b.x, b.y) < 44) {
+						crash = true;
+						break;
+					}
+					if (crash) {
+						this.emit("boom", b.x, b.y, 0, 0, 0, b);
+						b.off = true;
+						b.st = 2;
+						b.tm = 1.4;
+						b.vx = b.vy = 0;
+					}
+				}
+			} else if (b.st === 2) {
+				b.tm -= dt;
+				if (b.tm <= 0) {
+					b.off = false;
+					b.st = 0;
+					b.tm = 0;
+					b.x = b.px = b.hx;
+					b.y = b.py = b.hy;
+				}
+			}
+		} else this.pose(b);
+		if (b.a !== b.pa) {
+			b.ca = dcos(b.a);
+			b.sa = dsin(b.a);
+		}
+	}
+	die(nx = 0, ny = -1) {
+		if (this.dead || this.won || this.immune || this.guard > 0 || this.boost > 0) return;
+		if (this.shield > 0) {
+			this.shield--;
+			this.guard = 1.2;
+			this.at = this.cannon = this.lastBody = null;
+			this.charge = this.air + 1;
+			this.airT = 0;
+			this.vx = nx * 520;
+			this.vy = Math.min(ny * 520, 0) - 520;
+			this.emit("saved", this.x, this.y, nx, ny);
+			return;
+		}
+		this.dead = true;
+		this.at = this.cannon = null;
+		this.emit("die", this.x, this.y, nx, ny, hyp(this.vx, this.vy));
+	}
+	attach(b, v) {
+		const dx = this.x - b.x, dy = this.y - b.y;
+		this.lx = dx * b.ca + dy * b.sa;
+		this.ly = -dx * b.sa + dy * b.ca;
+		this.slide = -this.vx * this.ny + this.vy * this.nx;
+		this.at = b;
+		this.grip = false;
+		this.stuckT = 0;
+		this.airT = 0;
+		this.charge = 0;
+		if (b.kind === "barrel") {
+			b.vx += this.vx * .42;
+			b.vy += this.vy * .42;
+			b.w += clamp((dx * this.vy - dy * this.vx) * 4e-5, -2.4, 2.4);
+		}
+		if (b.kind === "rocket" && b.st === 0) {
+			b.st = 1;
+			b.tm = 0;
+			this.emit("ignite", b.x, b.y, 0, 0, 0, b);
+		}
+		if (b.crumble && b.tm <= 0) {
+			b.tm = .95;
+			this.emit("crack", b.x, b.y, 0, 0, 0, b);
+		}
+		this.emit("stick", hit.cx, hit.cy, this.nx, this.ny, v, b);
+		this.vx = this.vy = 0;
+	}
+	/** Handles touching a body; returns true when the flight was interrupted. */
+	touch(b, d) {
+		const nx = hit.nx, ny = hit.ny, mat = b.mats[hit.e];
+		if (mat === 3) {
+			if (d < 34) this.die(nx, ny);
+			if (this.guard > 0 && d < 34) {
+				const vn = this.vx * nx + this.vy * ny;
+				this.x = hit.cx + nx * 34;
+				this.y = hit.cy + ny * 34;
+				if (vn < 300) {
+					this.vx += nx * (300 - vn);
+					this.vy += ny * (300 - vn);
+				}
+			}
+			return this.dead;
+		}
+		if (d >= 26) return false;
+		this.x = hit.cx + nx * 26;
+		this.y = hit.cy + ny * 26;
+		const rx = this.x - b.x, ry = this.y - b.y;
+		const bvx = b.vx - b.w * ry, bvy = b.vy + b.w * rx;
+		const vn = (this.vx - bvx) * nx + (this.vy - bvy) * ny;
+		if (mat === 2) {
+			let ux = nx, uy = ny, s = clamp(-vn * 1.02, 760, 1250);
+			if (b.kind === "mushroom") {
+				ux = b.sa;
+				uy = -b.ca;
+				s = 1240;
+				if (nx * ux + ny * uy < .15) {
+					ux = nx;
+					uy = ny;
+					s = 520;
+				}
+			}
+			const tx = -uy, ty = ux, vt = (this.vx * tx + this.vy * ty) * (b.kind === "mushroom" ? .45 : .92);
+			this.vx = ux * s + tx * vt;
+			this.vy = uy * s + ty * vt;
+			this.charge = Math.max(this.charge, this.air);
+			this.emit("bounce", hit.cx, hit.cy, ux, uy, s, b);
+			return false;
+		}
+		this.nx = nx;
+		this.ny = ny;
+		this.attach(b, Math.max(0, -vn));
+		return true;
+	}
+	step(dt = STEP) {
+		this.stepWorld(dt);
+		this.stepPlayer(dt);
+	}
+	/** Platforms, hazards and everything else both players share. */
+	stepWorld(dt) {
+		this.t += dt;
+		for (const b of this.bodies) this.moveBody(b, dt);
+		for (const h of this.hazards) if (h.body) this.crawl(h);
+		else {
+			const m = h.move;
+			if (m) {
+				const k = .5 - .5 * dcos((this.t / m.T + m.ph) * TAU);
+				h.x = h.hx + m.dx * k;
+				h.y = h.hy + m.dy * k;
+			}
+			h.a += dt * 7;
+		}
+		for (const c of this.cannons) {
+			c.a = c.a0 + c.sweep * dsin(this.t / c.T * TAU);
+			if (c.cd > 0) c.cd -= dt;
+		}
+		for (const p of this.picks) if (p.off && p.kind === "orb" && (p.tm -= dt) <= 0) p.off = false;
+	}
+	stepPlayer(dt) {
+		this.ox = this.x;
+		this.oy = this.y;
+		if (this.dead || this.won) return;
+		if (this.lock > 0) this.lock -= dt;
+		if (this.pcd > 0) this.pcd -= dt;
+		if (this.guard > 0) this.guard -= dt;
+		if (this.boost > 0) {
+			this.boost -= dt;
+			this.at = this.cannon = this.lastBody = null;
+			this.charge = 0;
+			this.airT = 0;
+			this.vx = -this.x * 1.4;
+			this.vy = -1500;
+			this.x += this.vx * dt;
+			this.y += this.vy * dt;
+			if (this.boost <= 0) {
+				this.vx = 0;
+				this.vy = -640;
+				this.guard = .9;
+				this.charge = this.air + 1;
+			}
+			this.interact();
+			return;
+		}
+		if (this.cannon) {
+			this.x = this.cannon.x;
+			this.y = this.cannon.y;
+			this.stuckT += dt;
+		} else if (this.at) this.ride(dt);
+		else this.fly(dt);
+		if (this.dead) return;
+		this.interact();
+	}
+	ride(dt) {
+		const b = this.at;
+		this.stuckT += dt;
+		if (b.off) {
+			this.at = null;
+			this.charge = this.air;
+			if (b.kind === "rocket") {
+				this.lastBody = null;
+				this.vx = -dcos(b.ha) * 260;
+				this.vy = -dsin(b.ha) * 260 - 460;
+			} else {
+				this.vx = b.vx;
+				this.vy = b.vy;
+			}
+			return;
+		}
+		this.x = b.x + this.lx * b.ca - this.ly * b.sa;
+		this.y = b.y + this.lx * b.sa + this.ly * b.ca;
+		closest(b, this.x, this.y);
+		this.nx = hit.nx;
+		this.ny = hit.ny;
+		if (b.mats[hit.e] === 3) {
+			this.die(this.nx, this.ny);
+			return;
+		}
+		if (b.mats[hit.e] === 1 && !this.grip) {
+			this.gravityAt(this.x, this.y, this.g);
+			const tx = -this.ny, ty = this.nx, gl = hyp(this.g.x, this.g.y) || 1;
+			this.slide = clamp((this.slide + (this.g.x * tx + this.g.y * ty) * .8 * dt) * dexp(-.9 * dt), -620, 620);
+			if ((this.nx * this.g.x + this.ny * this.g.y) / gl > .3) {
+				this.detach(b, tx * this.slide, ty * this.slide);
+				return;
+			}
+			this.x += tx * this.slide * dt;
+			this.y += ty * this.slide * dt;
+			closest(b, this.x, this.y);
+			this.nx = hit.nx;
+			this.ny = hit.ny;
+			this.x = hit.cx + this.nx * 26;
+			this.y = hit.cy + this.ny * 26;
+			const dx = this.x - b.x, dy = this.y - b.y;
+			this.lx = dx * b.ca + dy * b.sa;
+			this.ly = -dx * b.sa + dy * b.ca;
+		} else this.slide = 0;
+		if (this.lock <= 0) for (const o of this.bodies) {
+			if (o === b || o.off || !near(o, this.x, this.y, 26)) continue;
+			const d = closest(o, this.x, this.y);
+			if (d < 10.4 || d < 26 && o.mats[hit.e] === 3) {
+				this.lock = .3;
+				this.at = null;
+				this.vx = this.vy = 0;
+				this.touch(o, d);
+				return;
+			}
+		}
+	}
+	detach(b, vx, vy) {
+		this.at = null;
+		this.lastBody = b;
+		this.lock = .1;
+		this.vx = vx + b.vx;
+		this.vy = vy + b.vy;
+		this.charge = this.air;
+	}
+	fly(dt) {
+		this.airT += dt;
+		this.gravityAt(this.x, this.y, this.g);
+		this.vx += this.g.x * dt;
+		this.vy += this.g.y * dt;
+		const s = hyp(this.vx, this.vy);
+		if (s > TERMINAL) {
+			this.vx *= TERMINAL / s;
+			this.vy *= TERMINAL / s;
+		}
+		this.x += this.vx * dt;
+		this.y += this.vy * dt;
+		for (const b of this.bodies) {
+			if (b.off || b === this.lastBody && this.lock > 0 || !near(b, this.x, this.y, 34)) continue;
+			const d = closest(b, this.x, this.y);
+			if (d < 34 && this.touch(b, d)) return;
+		}
+		if (this.y > this.killY) this.die(0, -1);
+	}
+	crawl(h) {
+		const b = h.body, n = b.n;
+		const u = ((this.t * h.speed / 26 / n + h.ph) % 1 + 1) % 1 * n;
+		const i = Math.floor(u) % n, j = (i + 1) % n, f = u - Math.floor(u);
+		const x = b.pts[i * 2] + (b.pts[j * 2] - b.pts[i * 2]) * f, y = b.pts[i * 2 + 1] + (b.pts[j * 2 + 1] - b.pts[i * 2 + 1]) * f;
+		const p = (i + n - 1) % n, q = (j + 1) % n;
+		const tx = b.pts[q * 2] - b.pts[p * 2], ty = b.pts[q * 2 + 1] - b.pts[p * 2 + 1], l = hyp(tx, ty);
+		const ex = x + ty / l * 18, ey = y - tx / l * 18;
+		h.x = b.x + ex * b.ca - ey * b.sa;
+		h.y = b.y + ex * b.sa + ey * b.ca;
+		h.a = Math.atan2(ty, tx) + b.a;
+	}
+	interact() {
+		const x = this.x, y = this.y;
+		for (const h of this.hazards) {
+			if (h.body?.off) continue;
+			const d = h.r + 18.72, dx = x - h.x, dy = y - h.y;
+			if (dx * dx + dy * dy < d * d) {
+				const l = hyp(dx, dy) || 1;
+				this.die(dx / l, dy / l);
+				return;
+			}
+		}
+		for (const l of this.lasers) {
+			if (!laserOn(l, this.t)) continue;
+			const ex = l.x2 - l.x1, ey = l.y2 - l.y1, k = clamp(((x - l.x1) * ex + (y - l.y1) * ey) / (ex * ex + ey * ey), 0, 1);
+			if (hyp(x - l.x1 - ex * k, y - l.y1 - ey * k) < 23.2) {
+				this.die(0, -1);
+				return;
+			}
+		}
+		for (const p of this.picks) {
+			if (p.off) continue;
+			const d = p.r + 26, dx = x - p.x, dy = y - p.y;
+			if (dx * dx + dy * dy > d * d) continue;
+			if (p.kind === "orb") {
+				if (this.at || this.cannon || this.charge > this.air) continue;
+				this.charge = this.air + 1;
+				p.off = true;
+				p.tm = 2.6;
+			} else {
+				p.off = true;
+				if (p.kind === "gem") this.gems++;
+			}
+			if (p.kind === "power") {
+				for (const q of this.picks) if (q.kind === "power" && q.y === p.y) q.off = true;
+			}
+			this.emit(p.kind, p.x, p.y, 0, 0, 0, void 0, p.kind === "power" ? p.power : p.id);
+		}
+		if (!this.at && !this.cannon && this.boost <= 0) {
+			for (const c of this.cannons) if (c.cd <= 0 && hyp(x - c.x, y - c.y) < 66) {
+				this.cannon = c;
+				this.vx = this.vy = 0;
+				this.stuckT = 0;
+				this.charge = 0;
+				this.emit("cannon", c.x, c.y);
+				break;
+			}
+			if (this.pcd <= 0) {
+				for (const p of this.portals) if (hyp(x - p.x, y - p.y) < 54.4) {
+					const q = this.portals[p.to];
+					this.emit("portal", p.x, p.y, q.x, q.y);
+					this.x = this.ox = q.x;
+					this.y = this.oy = q.y;
+					this.pcd = .6;
+					break;
+				}
+			}
+		}
+		if (this.goal && hyp(x - this.goal.x, y - this.goal.y) < 69) {
+			this.won = true;
+			this.at = this.cannon = null;
+			this.emit("win", this.goal.x, this.goal.y);
+		}
+	}
+	save() {
+		const b = [];
+		for (const o of this.bodies) if (o.kind === "barrel" || o.kind === "rocket" || o.crumble) b.push(o.x, o.y, o.a, o.vx, o.vy, o.w, +o.off, o.tm, o.st);
+		const k = [];
+		for (const p of this.picks) k.push(+p.off, p.tm);
+		return {
+			t: this.t,
+			p: PLAYER_KEYS.map((q) => this[q]),
+			at: this.at ? this.bodies.indexOf(this.at) : -1,
+			cn: this.cannon ? this.cannons.indexOf(this.cannon) : -1,
+			lb: this.lastBody ? this.bodies.indexOf(this.lastBody) : -1,
+			b,
+			k,
+			c: this.cannons.map((c) => c.cd)
+		};
+	}
+	load(s) {
+		this.t = s.t;
+		this.dead = this.won = false;
+		PLAYER_KEYS.forEach((q, i) => {
+			this[q] = s.p[i];
+		});
+		this.at = this.bodies[s.at] ?? null;
+		this.cannon = this.cannons[s.cn] ?? null;
+		this.lastBody = this.bodies[s.lb] ?? null;
+		let i = 0;
+		for (const o of this.bodies) if (o.kind === "barrel" || o.kind === "rocket" || o.crumble) {
+			o.x = s.b[i++];
+			o.y = s.b[i++];
+			o.a = s.b[i++];
+			o.vx = s.b[i++];
+			o.vy = s.b[i++];
+			o.w = s.b[i++];
+			o.off = !!s.b[i++];
+			o.tm = s.b[i++];
+			o.st = s.b[i++];
+			o.ca = dcos(o.a);
+			o.sa = dsin(o.a);
+		}
+		this.picks.forEach((p, j) => {
+			p.off = !!s.k[j * 2];
+			p.tm = s.k[j * 2 + 1];
+		});
+		this.cannons.forEach((c, j) => {
+			c.cd = s.c[j];
+		});
+	}
+	/** Dotted-line preview for a launch from the current position. */
+	preview(dx, dy, power, out) {
+		const v = 300 + 880 * clamp(power, 0, 1);
+		if (this.at) {
+			const dn = dx * this.nx + dy * this.ny;
+			if (dn < .16) {
+				dx += this.nx * (.16 - dn);
+				dy += this.ny * (.16 - dn);
+				const l = hyp(dx, dy) || 1;
+				dx /= l;
+				dy /= l;
+			}
+		}
+		let x = this.x, y = this.y, vx = dx * v, vy = dy * v;
+		const n = out.length / 2, h = 1 / 60, g = {
+			x: 0,
+			y: 0
+		};
+		for (let i = 0; i < n; i++) {
+			for (let k = 0; k < 2; k++) {
+				this.gravityAt(x, y, g);
+				vx += g.x * h;
+				vy += g.y * h;
+				x += vx * h;
+				y += vy * h;
+			}
+			out[i * 2] = x;
+			out[i * 2 + 1] = y;
+			for (const b of this.bodies) if (!b.off && !(b === this.at && i < 2) && near(b, x, y, 26) && closest(b, x, y) < 26) return i + 1;
+		}
+		return n;
+	}
+};
+// src/game/builder.ts
+/** Tiny DSL used by the hand-made levels and by the procedural worlds. */
+const rad = (deg = 0) => deg * Math.PI / 180;
+var Builder = class {
+	sim;
+	labels = [];
+	hints = [];
+	biome;
+	/** The resting place, if this piece of the climb has one. */
+	rest = null;
+	seed;
+	constructor(biome, seed, sim = new Sim()) {
+		this.biome = biome;
+		this.seed = seed;
+		this.sim = sim;
+	}
+	add(b) {
+		this.sim.bodies.push(b);
+		return b;
+	}
+	next() {
+		return ++this.seed;
+	}
+	start(x, y) {
+		this.sim.spawn(x, y);
+	}
+	goal(x, y) {
+		this.sim.goal = {
+			x,
+			y
+		};
+	}
+	label(x, y, ru, en, size = 64, rot = -.05) {
+		this.labels.push({
+			x,
+			y,
+			ru,
+			en,
+			size,
+			rot
+		});
+	}
+	hint(x, y, deg) {
+		this.hints.push({
+			x,
+			y,
+			a: rad(deg)
+		});
+	}
+	isle(x, y, w, h, o = {}) {
+		const s = this.next();
+		const pts = outline(slab(w, h, s), o.round ?? Math.min(38, h * .4, w * .4), Math.min(6, h * .05), 26, s);
+		return this.add(makeBody(pts, x, y, rad(o.rot), {
+			biome: this.biome,
+			seed: s,
+			...o
+		}));
+	}
+	/** Straight-sided block: walls, ceilings, beams. */
+	wall(x, y, w, h, o = {}) {
+		const s = this.next();
+		const pts = outline(box(w, h), o.round ?? Math.min(34, w * .4, h * .4), Math.min(6, w * .05), 26, s);
+		return this.add(makeBody(pts, x, y, rad(o.rot), {
+			biome: this.biome,
+			seed: s,
+			...o
+		}));
+	}
+	ball(x, y, r, o = {}) {
+		const s = this.next();
+		return this.add(makeBody(outline(ngon(r, 28), 20, Math.min(5, r * .04), 24, s), x, y, 0, {
+			biome: this.biome,
+			seed: s,
+			...o
+		}));
+	}
+	/** Rotating cog with chunky teeth. */
+	gear(x, y, r, teeth, spin, o = {}) {
+		const p = [];
+		for (let i = 0; i < teeth; i++) for (const [f, k] of [
+			[-.3, .76],
+			[-.18, 1],
+			[.18, 1],
+			[.3, .76]
+		]) {
+			const a = (i + f) / teeth * Math.PI * 2;
+			p.push(dcos(a) * r * k, dsin(a) * r * k);
+		}
+		const s = this.next();
+		return this.add(makeBody(outline(p, 14, 0, 22, s), x, y, 0, {
+			biome: this.biome,
+			seed: s,
+			spin,
+			...o
+		}));
+	}
+	crumble(x, y, w = 190, h = 62, o = {}) {
+		return this.isle(x, y, w, h, {
+			crumble: true,
+			round: 24,
+			...o
+		});
+	}
+	barrel(x, y, deg = 0) {
+		return this.add(makeBody(outline(box(150, 76), 16, 0, 18), x, y, rad(deg), {
+			kind: "barrel",
+			biome: this.biome,
+			seed: this.next()
+		}));
+	}
+	rocket(x, y, deg = 0) {
+		return this.add(makeBody(outline(box(158, 74), 24, 0, 18), x, y, rad(deg), {
+			kind: "rocket",
+			biome: this.biome,
+			seed: this.next()
+		}));
+	}
+	/** Bouncy mushroom; (x, y) is the foot, deg = tilt from vertical. */
+	mush(x, y, deg = 0) {
+		return this.add(makeBody(outline([
+			-84,
+			-34,
+			-58,
+			-70,
+			0,
+			-86,
+			58,
+			-70,
+			84,
+			-34,
+			60,
+			-22,
+			-60,
+			-22
+		], 14, 0, 20), x, y, rad(deg), {
+			kind: "mushroom",
+			mat: 2,
+			biome: this.biome,
+			seed: this.next()
+		}));
+	}
+	saw(x, y, r = 48, move) {
+		this.sim.hazards.push({
+			kind: "saw",
+			x,
+			y,
+			hx: x,
+			hy: y,
+			r,
+			move: move && {
+				dx: 0,
+				dy: 0,
+				ph: 0,
+				...move
+			},
+			speed: 0,
+			ph: 0,
+			a: 0
+		});
+	}
+	crawler(body, speed = 80, ph = 0) {
+		this.sim.hazards.push({
+			kind: "crawler",
+			x: body.x,
+			y: body.y,
+			hx: 0,
+			hy: 0,
+			r: 20,
+			body,
+			speed,
+			ph,
+			a: 0
+		});
+	}
+	laser(x1, y1, x2, y2, T = 2.4, on = .5, ph = 0) {
+		this.sim.lasers.push({
+			x1,
+			y1,
+			x2,
+			y2,
+			T,
+			on,
+			ph
+		});
+	}
+	pick(kind, r, xy) {
+		for (let i = 0; i < xy.length; i += 2) this.sim.picks.push({
+			kind,
+			x: xy[i],
+			y: xy[i + 1],
+			r,
+			off: false,
+			tm: 0,
+			id: this.sim.picks.length
+		});
+	}
+	gem(...xy) {
+		this.pick("gem", 22, xy);
+	}
+	orb(...xy) {
+		this.pick("orb", 34, xy);
+	}
+	/** One of two powers above a resting place; taking one bursts the other. */
+	power(x, y, power) {
+		this.pick("power", 42, [x, y]);
+		this.sim.picks[this.sim.picks.length - 1].power = power;
+	}
+	crystal(x, y) {
+		this.pick("crystal", 44, [x, y]);
+	}
+	cannon(x, y, deg, sweep = 0, T = 3) {
+		this.sim.cannons.push({
+			x,
+			y,
+			a0: rad(deg),
+			a: rad(deg),
+			sweep: rad(sweep),
+			T,
+			cd: 0
+		});
+	}
+	portal(x1, y1, x2, y2) {
+		const i = this.sim.portals.length;
+		this.sim.portals.push({
+			x: x1,
+			y: y1,
+			to: i + 1
+		}, {
+			x: x2,
+			y: y2,
+			to: i
+		});
+	}
+	planet(x, y, r, field = r * 2.5, g = 1250, o = {}) {
+		this.sim.wells.push({
+			x,
+			y,
+			r: field,
+			g
+		});
+		return this.ball(x, y, r, o);
+	}
+	wind(x, y, w, h, fx, fy) {
+		this.sim.winds.push({
+			x,
+			y,
+			w,
+			h,
+			fx,
+			fy
+		});
+	}
+};
+// src/game/plot.ts
+/** Lays out a stretch of a tower so that nothing ever runs into anything: every thing claims the whole area it can reach while moving. */
+const CLIMB_CHUNK = 1500;
+/** Room for the blob to pass between any two things. */
+const GAP$1 = 64;
+const hits = (a, b, m) => a[0] < b[2] + m && a[2] > b[0] - m && a[1] < b[3] + m && a[3] > b[1] - m;
+const swept = (q, m) => {
+	const dx = m?.dx ?? 0, dy = m?.dy ?? 0;
+	return [
+		q[0] + Math.min(0, dx),
+		q[1] + Math.min(0, dy),
+		q[2] + Math.max(0, dx),
+		q[3] + Math.max(0, dy)
+	];
+};
+function reach(b) {
+	const loose = b.kind === "barrel" ? 30 : 0;
+	if (b.spin || b.swing || loose) {
+		const r = b.br + loose;
+		return swept([
+			b.x - r,
+			b.y - r,
+			b.x + r,
+			b.y + r
+		], b.move);
+	}
+	const q = [
+		1e9,
+		1e9,
+		-1e9,
+		-1e9
+	];
+	for (let i = 0; i < b.n; i++) {
+		const x = b.x + b.pts[i * 2] * b.ca - b.pts[i * 2 + 1] * b.sa, y = b.y + b.pts[i * 2] * b.sa + b.pts[i * 2 + 1] * b.ca;
+		q[0] = Math.min(q[0], x);
+		q[1] = Math.min(q[1], y);
+		q[2] = Math.max(q[2], x);
+		q[3] = Math.max(q[3], y);
+	}
+	return swept(q, b.move);
+}
+var Plot = class {
+	b;
+	r;
+	/** Upper and lower edge of this stretch; y grows downwards. */
+	top;
+	low;
+	/** Where the next step goes. */
+	y;
+	side;
+	taken = [];
+	blades = [];
+	/** Hazards and drops are placed last, when all the blocks are known. */
+	later = [];
+	constructor(i, biome, seed) {
+		this.r = rng(seed);
+		this.b = new Builder(biome, seed & 0xffffff);
+		this.low = -i * CLIMB_CHUNK;
+		this.top = this.low - CLIMB_CHUNK;
+		this.y = this.low - 130;
+		this.side = this.r() < .5 ? -1 : 1;
+	}
+	/** Number between a and b. */
+	n(a, b) {
+		return a + (b - a) * this.r();
+	}
+	flip() {
+		this.side = -this.side;
+		return this.side;
+	}
+	/** Keeps an area free of blocks. */
+	claim(x0, y0, x1, y1) {
+		this.taken.push([
+			x0,
+			y0,
+			x1,
+			y1
+		]);
+	}
+	/** Puts a block at the height or a little above it; null when there is no room. */
+	fit(y, make, tries = 9) {
+		for (let k = 0; k < tries; k++) {
+			const o = make(y - k * 34), q = reach(o);
+			if (q[1] >= this.top + GAP$1 / 2 && q[3] <= this.low - GAP$1 / 2 && !this.taken.some((t) => hits(q, t, GAP$1))) {
+				this.taken.push(q);
+				return o;
+			}
+			this.b.sim.bodies.pop();
+		}
+		return null;
+	}
+	/** Something that grows on a block that is already there. */
+	grow(o) {
+		const q = reach(o);
+		q[1] -= 90;
+		this.taken.push(q);
+		return o;
+	}
+	saw(x, y, r = 42, move) {
+		this.later.push(() => {
+			for (const m of move ? [move, {
+				...move,
+				dx: (move.dx ?? 0) / 2,
+				dy: (move.dy ?? 0) / 2
+			}] : [void 0]) for (const dy of [
+				0,
+				-50,
+				50,
+				-110,
+				110
+			]) for (const dx of [
+				0,
+				60,
+				-60,
+				130,
+				-130
+			]) {
+				const q = swept([
+					x + dx - r,
+					y + dy - r,
+					x + dx + r,
+					y + dy + r
+				], m);
+				if (q[0] < -400 || q[2] > 400 || q[1] < this.top + GAP$1 || q[3] > this.low - GAP$1 || this.taken.some((t) => hits(q, t, GAP$1)) || this.blades.some((t) => hits(q, t, GAP$1 * 1.4))) continue;
+				this.blades.push(q);
+				this.b.saw(x + dx, y + dy, r, m);
+				return;
+			}
+		});
+	}
+	laser(y, T, on, half = 320) {
+		const ph = this.r();
+		this.later.push(() => {
+			for (const dy of [
+				0,
+				-30,
+				30,
+				-60,
+				60,
+				-100,
+				100,
+				-140,
+				140
+			]) {
+				const q = [
+					-half,
+					y + dy - 18,
+					half,
+					y + dy + 18
+				];
+				if (q[1] < this.top + 60 || q[3] > this.low - 60 || [...this.taken, ...this.blades].some((t) => hits(q, t, 26))) continue;
+				this.blades.push(q);
+				this.b.laser(-half, y + dy, half, y + dy, T, on, ph);
+				return;
+			}
+		});
+	}
+	item(kind, r, xy) {
+		this.later.push(() => {
+			for (let i = 0; i < xy.length; i += 2) {
+				const x = xy[i], y = xy[i + 1], q = [
+					x - r,
+					y - r,
+					x + r,
+					y + r
+				];
+				if (Math.abs(x) < 420 && y - r > this.top && y + r < this.low && !this.b.sim.bodies.some((o) => hits(q, reach(o), 4))) this.b[kind](x, y);
+			}
+		});
+	}
+	gem(...xy) {
+		this.item("gem", 24, xy);
+	}
+	orb(...xy) {
+		this.item("orb", 34, xy);
+	}
+	/** A vertical row of drops. */
+	row(x, y0, y1, n, wave = 0) {
+		for (let i = 0; i < n; i++) {
+			const f = n > 1 ? i / (n - 1) : 0;
+			this.gem(x + wave * dcos(f * TAU), y0 + (y1 - y0) * f);
+		}
+	}
+	done() {
+		for (const f of this.later) f();
+		return this.b;
+	}
+};
+// src/game/tower.ts
+/**
+* The climb. Every hundred metres is a zone with its own rule of movement; zones come in a new order each run,
+* and between them lies a resting place with two powers to choose from. Same seed, same tower.
+*/
+/** Zones are two chunks high. */
+const ZONE = 2 * CLIMB_CHUNK / 30;
+/** `span`: metres the power lasts, 0 for one that is used at once or kept until needed. */
+const POWERS = [
+	{
+		id: "shield",
+		ru: "Щит: спасёт один раз",
+		en: "Shield: saves you once",
+		c: 6087167,
+		span: 0
+	},
+	{
+		id: "freeze",
+		ru: "Лава замёрзла",
+		en: "The lava is frozen",
+		c: 0xa9ecff,
+		span: 0
+	},
+	{
+		id: "wings",
+		ru: "Ещё один прыжок в воздухе",
+		en: "One more mid-air jump",
+		c: 0xc9a2ff,
+		span: 120
+	},
+	{
+		id: "magnet",
+		ru: "Магнит для капель",
+		en: "Drop magnet",
+		c: 0xff7a8a,
+		span: 150
+	},
+	{
+		id: "double",
+		ru: "Капли ×2",
+		en: "Drops ×2",
+		c: 0xffd257,
+		span: 150
+	},
+	{
+		id: "boost",
+		ru: "Полетели!",
+		en: "Blast off!",
+		c: 0xff9a4a,
+		span: 0
+	}
+];
+/** The daily route has a twist of its own. */
+const TWISTS = [
+	{
+		ru: "лунные прыжки",
+		en: "moon jumps"
+	},
+	{
+		ru: "капли ×2",
+		en: "drops ×2"
+	},
+	{
+		ru: "взлёт на старте",
+		en: "a rocket start"
+	},
+	{
+		ru: "щит на старте",
+		en: "a shield to start with"
+	}
+];
+const steps = (p, rise, f) => {
+	for (let k = 0; p.y > p.top + 110; k++) {
+		f(p.side * p.n(110, 270), p.y, p.side, k);
+		p.y -= rise(k);
+		if (p.r() < .85) p.flip();
+	}
+};
+const ZONES = [
+	{
+		ru: "Уступы",
+		en: "Ledges",
+		biome: 0,
+		make(p, hard) {
+			steps(p, () => p.n(220, 290), (x, y, side) => {
+				const k = p.r(), spiky = p.r() < hard * .55;
+				if (k < .5) {
+					const o = p.fit(y, (v) => p.b.isle(x, v, p.n(190, 290) - hard * 40, p.n(80, 170), { patch: spiky ? [[
+						side > 0 ? "r" : "l",
+						0,
+						1,
+						3
+					], [
+						"b",
+						.1,
+						.9,
+						3
+					]] : [] }));
+					if (o && p.r() < hard * .5) p.b.crawler(o, 60 + hard * 50, p.r());
+				} else if (k < .68) p.fit(y, (v) => p.b.crumble(x, v, 180));
+				else if (k < .82) p.fit(y, (v) => p.b.isle(x, v, 170, 74, { move: {
+					dx: -side * p.n(120, 220),
+					T: 3.8 - hard
+				} }));
+				else p.fit(y, (v) => p.b.wall(x, v, 78, 230));
+				if (p.r() < .6) p.gem(-x * .5, y - 110, -x * .75, y - 170);
+				if (p.r() < hard * .4) p.saw(-x * .9, y - 50, 40, {
+					dy: -130,
+					T: 2.8
+				});
+			});
+		}
+	},
+	{
+		ru: "Грибы",
+		en: "Mushrooms",
+		biome: 1,
+		make(p, hard) {
+			steps(p, () => 360, (x, y, side) => {
+				const o = p.fit(y, (v) => p.b.isle(x, v, 250, 84));
+				if (o) {
+					p.grow(p.b.mush(o.x + side * 30, o.y - 34, -side * p.n(6, 15)));
+					p.gem(x * .7, o.y - 250, x * .35, o.y - 340, -x * .1, o.y - 400);
+				}
+				p.fit(y - 170, (v) => p.b.crumble(-side * p.n(190, 280), v, 150, 58));
+				if (p.r() < .25 + hard * .45) p.saw(0, y - 220, 40, {
+					dx: side * 130,
+					T: 3 - hard * .6
+				});
+			});
+		}
+	},
+	{
+		ru: "Каток",
+		en: "Ice Shaft",
+		biome: 2,
+		make(p, hard) {
+			let s = p.side;
+			for (let y = p.y - 60; y > p.top + 120; y -= 235, s = -s) {
+				p.fit(y, (v) => p.b.wall(s * p.n(195, 235), v, 74, p.n(230, 290), {
+					mat: 1,
+					patch: p.r() < hard * .5 ? [[
+						s > 0 ? "r" : "l",
+						0,
+						1,
+						3
+					], [
+						"b",
+						0,
+						1,
+						3
+					]] : []
+				}), 4);
+				if (p.r() < .55) p.gem(-s * 60, y - 60, 0, y - 110, s * 60, y - 160);
+				if (p.r() < .22) p.orb(0, y - 40);
+				if (p.r() < hard * .35) p.saw(0, y + 40, 36, {
+					dy: -120,
+					T: 2.6
+				});
+			}
+			for (const f of [
+				.22,
+				.5,
+				.78
+			]) p.fit(p.y + (p.top - p.y) * f, (v) => p.b.ball(p.n(-34, 34), v, 52), 9);
+		}
+	},
+	{
+		ru: "Фабрика",
+		en: "Factory",
+		biome: 3,
+		make(p, hard) {
+			steps(p, () => p.n(290, 340), (x, y, side, k) => {
+				if (k % 2) p.fit(y, (v) => p.b.isle(x, v, 200, 80, p.r() < .4 ? { move: {
+					dx: -side * 140,
+					T: 3.6 - hard
+				} } : {}));
+				else p.fit(y, (v) => p.b.gear(x, v, 104, 7, side * (.6 + hard * .5)));
+				if (p.r() < .45 + hard * .3) p.laser(y - 165, 2.8 - hard * .5, .36 + hard * .08);
+				if (p.r() < .3 + hard * .3) p.saw(-x * .8, y - 20, 44, {
+					dy: -120,
+					T: 2.6
+				});
+				if (p.r() < .6) p.gem(-x * .5, y - 80, -x * .5, y - 135);
+			});
+		}
+	},
+	{
+		ru: "Невесомость",
+		en: "Zero G",
+		biome: 4,
+		make(p, hard) {
+			p.b.wind(0, (p.top + p.low) / 2, 1400, CLIMB_CHUNK, 0, -720);
+			p.b.sim.winds[0].still = true;
+			steps(p, () => 370, (x, y, side) => {
+				const r = p.n(58, 88);
+				const o = p.fit(y, (v) => p.b.ball(x, v, r));
+				if (o) {
+					p.b.sim.wells.push({
+						x: o.x,
+						y: o.y,
+						r: r + 105,
+						g: 900
+					});
+					for (let i = 0; i < 3; i++) {
+						const a = -.6 - i * .95;
+						p.gem(o.x + dcos(a) * (r + 62), o.y + dsin(a) * (r + 62));
+					}
+					if (p.r() < hard * .5) p.b.crawler(o, 60, p.r());
+				}
+				if (p.r() < .3 + hard * .5) p.saw(-x * .9, y - 60, 46, {
+					dx: side * 120,
+					dy: -90,
+					T: 3.4
+				});
+				if (p.r() < .3) p.orb(-x * .6, y - 190);
+			});
+		}
+	},
+	{
+		ru: "Пушки",
+		en: "Cannons",
+		biome: 3,
+		make(p, hard) {
+			const at = [];
+			let s = p.side;
+			for (let y = p.y - 60; y > p.top + 330; y -= 480, s = -s) at.push([s * p.n(110, 210), y]);
+			const last = [s * 150, p.top + 130];
+			p.fit(last[1], (v) => p.b.isle(last[0], v, 250, 80), 1);
+			at.forEach(([x, y], i) => {
+				const [tx, ty] = at[i + 1] ?? [last[0], last[1] - 70], dx = tx - x, t = Math.sqrt(dx * dx + (ty - y) ** 2) / 1330;
+				p.claim(x - 80, y - 80, x + 80, y + 80);
+				p.b.cannon(x, y, Math.round(Math.atan2(ty - 750 * t * t - y, dx) * 18e3 / Math.PI) / 100, 9 + hard * 13, 2.6 - hard * .5);
+				for (const f of [
+					.35,
+					.55,
+					.75
+				]) p.gem(x + dx * f, y + (ty - y) * f - 14);
+				if (i) p.saw(-Math.sign(dx) * 270, y - 190, 42, {
+					dy: 130,
+					T: 2.8
+				});
+			});
+			at.forEach(([x, y]) => p.fit(y + 40, (v) => p.b.crumble(-Math.sign(x) * p.n(200, 260), v, 160)));
+		}
+	},
+	{
+		ru: "Сквозняк",
+		en: "Updraft",
+		biome: 2,
+		make(p, hard) {
+			let s = p.side;
+			const tall = Math.min(590, (p.y - p.top - 250) / (p.y - p.top > 1300 ? 2 : 1));
+			for (let y = p.y; y > p.top + tall; y -= tall + 20, s = -s) {
+				const x = s * 170;
+				p.claim(x - 105, y - tall, x + 105, y);
+				p.b.wind(x, y - tall / 2, 230, tall, 0, -2150);
+				p.row(x, y - 90, y - tall + 50, 6, 45);
+				for (const u of [90, 330]) p.fit(y - u, (v) => p.b.isle(-s * p.n(170, 240), v, 215, 76, p.r() < hard * .4 ? { patch: [[
+					"b",
+					0,
+					1,
+					3
+				]] } : {}), 5);
+				if (p.r() < .25 + hard * .6) {
+					const h = y - p.n(250, 420);
+					p.b.saw(x - 70, h, 32, {
+						dx: 140,
+						T: 2.4
+					});
+				}
+			}
+			p.fit(p.top + 230, (v) => p.b.isle(-s * 120, v, 230, 80), 4);
+		}
+	},
+	{
+		ru: "Ракеты",
+		en: "Rockets",
+		biome: 0,
+		make(p, hard) {
+			const s = p.side, x = s * 190, y = p.y - 90, roof = p.top + 200;
+			p.claim(x - 120, roof + 60, x + 120, y + 70);
+			p.b.rocket(x, y, -90);
+			p.b.wall(x, roof, 230, 72);
+			p.claim(x - 115, roof - 36, x + 115, roof + 36);
+			p.row(x - s * 82, y - 160, roof + 230, 9);
+			for (let v = p.y, k = 0; v > p.top + 330; v -= 250, k++) {
+				const w = -s * p.n(150, 250);
+				p.fit(v, (q) => k % 2 ? p.b.crumble(w, q, 170) : p.b.isle(w, q, 190, 80), 4);
+				if (p.r() < hard * .5) p.saw(-s * 60, v - 120, 36, {
+					dy: -90,
+					T: 2.6
+				});
+			}
+		}
+	},
+	{
+		ru: "Всё рушится",
+		en: "Falling Apart",
+		biome: 0,
+		make(p, hard) {
+			steps(p, () => p.n(205, 250), (x, y, side) => {
+				p.fit(y, (v) => p.b.crumble(x, v, p.n(150, 200) - hard * 25, 58, p.r() < .25 ? { move: {
+					dx: -side * 130,
+					T: 3.2
+				} } : {}));
+				p.gem(x * .4, y - 120);
+				if (p.r() < .5) p.gem(-x * .2, y - 165);
+				if (p.r() < hard * .35) p.saw(-x * .95, y - 90, 38);
+			});
+		}
+	},
+	{
+		ru: "Качели",
+		en: "Swings",
+		biome: 1,
+		make(p, hard) {
+			steps(p, () => 345, (x, y, side, k) => {
+				if (k % 2) p.fit(y, (v) => p.b.wall(x * .75, v, 250, 60, { spin: side * (.65 + hard * .5) }));
+				else p.fit(y, (v) => p.b.wall(x * .75, v, 260, 62, {
+					swing: .7 + hard * .3,
+					swingT: 3.4 - hard * .7
+				}));
+				p.fit(y - 60, (v) => p.b.ball(-side * 285, v, 42), 6);
+				p.gem(-x * .4, y - 140, -x * .2, y - 190);
+				if (p.r() < hard * .3) p.orb(-x * .7, y - 120);
+			});
+		}
+	},
+	{
+		ru: "Бочки",
+		en: "Barrels",
+		biome: 4,
+		make(p, hard) {
+			steps(p, () => p.n(230, 275), (x, y, _side, k) => {
+				if (k % 3 === 2) p.fit(y, (v) => p.b.isle(x, v, 200, 76));
+				else p.fit(y, (v) => p.b.barrel(x, v, p.n(-20, 20)));
+				if (p.r() < .35) p.orb(-x * .7, y - 60);
+				else p.gem(-x * .5, y - 100, -x * .7, y - 150);
+				if (p.r() < .15 + hard * .4) p.saw(-x * .2, y - 130, 40, {
+					dx: x > 0 ? 120 : -120,
+					T: 3
+				});
+			});
+		}
+	}
+];
+/** A rare gift: no dangers, drops everywhere and the lava dozes. */
+const GOLD = {
+	ru: "Золото!",
+	en: "Gold Rush!",
+	biome: 0,
+	make(p) {
+		steps(p, () => 300, (x, y, side, k) => {
+			const o = p.fit(y, (v) => p.b.isle(x, v, 270, 84));
+			if (o && k % 2) p.grow(p.b.mush(o.x, o.y - 34, -side * 9));
+			for (let i = 0; i < 9; i++) p.gem(-x * .9 + (i % 3 - 1) * 62, y - 150 + (Math.floor(i / 3) - 1) * 66);
+		});
+	}
+};
+const START = ZONES[0];
+/** Order of zones: every kind once in random order, then all of them again in another one. */
+function kind(k, seed) {
+	if (k <= 0) return START;
+	if (k > 2 && hash2(k, seed, 5) % 6 === 0 && hash2(k - 1, seed, 5) % 6 !== 0) return GOLD;
+	const n = ZONES.length, round = (q) => {
+		const r = rng(hash2(q, seed, 9)), a = ZONES.map((_, i) => i);
+		for (let i = n - 1; i > 0; i--) {
+			const j = Math.floor(r() * (i + 1));
+			[a[i], a[j]] = [a[j], a[i]];
+		}
+		return a;
+	};
+	const q = Math.floor((k - 1) / n), a = round(q), was = q ? round(q - 1)[n - 1] : 0;
+	if (a[0] === was) [a[0], a[1]] = [a[1], a[0]];
+	return ZONES[a[(k - 1) % n]];
+}
+const zoneAt = (metres, seed) => kind(Math.floor(metres / ZONE), seed);
+const isGold = (metres, seed) => zoneAt(metres, seed) === GOLD;
+/** Danger breathes instead of only growing: after a hard zone comes an easier one. */
+function hardness(chunk) {
+	const k = chunk >> 1;
+	return clamp(k / 11 + [
+		-.12,
+		.02,
+		.14
+	][k % 3] + (chunk & 1) * .08, 0, 1);
+}
+function towerChunk(i, seed) {
+	const z = kind(i >> 1, seed), p = new Plot(i, z.biome, hash2(i, seed, 77)), b = p.b;
+	if (i === 0) {
+		b.isle(0, 110, 520, 220);
+		b.label(0, -330, "Выше!", "Climb!", 96);
+		p.y = -240;
+	} else if (!(i & 1)) {
+		const y = p.low - 110, o = p.fit(y, (v) => b.isle(0, v, 330, 100), 1);
+		if (o) b.rest = o;
+		const a = Math.floor(p.r() * POWERS.length), c = (a + 1 + Math.floor(p.r() * (POWERS.length - 1))) % POWERS.length;
+		b.power(-125, y - 180, a);
+		b.power(125, y - 180, c);
+		b.label(0, y - 300, z.ru, z.en, 66);
+		p.claim(-200, y - 335, 200, y - 50);
+		p.y = y - 400;
+	}
+	z.make(p, hardness(i));
+	return p.done();
+}
+/** Cruising speed of the lava at a height, units a second. It grows slower and slower: a record is always possible. */
+const cruise = (metres) => 84 + 58 * (metres / (metres + 260)) + metres * .014;
+/** The lava is a chaser, not a clock: it lags behind to let you breathe, hurries when you are far, and at times it erupts. */
+var Lava = class {
+	y = 700;
+	/** Seconds left: frozen, resting, about to erupt, erupting. */
+	frozen = 0;
+	calm = 0;
+	warn = 0;
+	rage = 0;
+	next = 150;
+	/** Moves the lava; returns true when an eruption is announced. */
+	step(dt, y, metres, easy) {
+		let told = false;
+		if (metres >= this.next) {
+			this.next = metres + 110 + metres * 37 % 90;
+			if (!easy && this.frozen <= 0 && this.calm <= 0) {
+				this.warn = 1.5;
+				told = true;
+			}
+		}
+		if (this.frozen > 0) {
+			this.frozen -= dt;
+			return told;
+		}
+		if (this.warn > 0) {
+			this.warn -= dt;
+			if (this.warn <= 0) this.rage = 2.6;
+		} else if (this.rage > 0) {
+			this.rage -= dt;
+			if (this.rage <= 0) this.calm = 3;
+		} else if (this.calm > 0) this.calm -= dt;
+		const gap = clamp((this.y - y) / 1100, 0, 1), k = this.rage > 0 ? 1.9 : this.calm > 0 || easy ? .45 : .62 + gap * .7;
+		this.y = Math.min(this.y - cruise(metres) * k * dt, y + 1250);
+		return told;
+	}
+	/** A resting place has been reached: the lava falls back. */
+	rest(y) {
+		this.y = Math.max(this.y, y + 900);
+		this.calm = 3.5;
+		this.warn = this.rage = 0;
+	}
+};
+// src/game/worldgen.ts
+/** Streams chunks in and out of one live simulation. */
+var Streamer = class {
+	live = /* @__PURE__ */ new Map();
+	sim;
+	make;
+	onDrop = () => {};
+	constructor(sim, make) {
+		this.sim = sim;
+		this.make = make;
+	}
+	get chunks() {
+		return this.live.values();
+	}
+	sync(keys) {
+		const want = new Set(keys), s = this.sim;
+		let changed = false;
+		for (const [k, b] of this.live) if (!want.has(k) && !b.sim.bodies.includes(s.at)) {
+			this.live.delete(k);
+			this.onDrop(b);
+			changed = true;
+		}
+		for (const k of keys) if (!this.live.has(k)) {
+			this.live.set(k, this.make(k));
+			changed = true;
+		}
+		if (!changed) return;
+		for (const f of [
+			"bodies",
+			"hazards",
+			"lasers",
+			"picks",
+			"wells",
+			"winds",
+			"cannons"
+		]) {
+			const all = [];
+			for (const b of this.live.values()) all.push(...b.sim[f]);
+			s[f] = all;
+		}
+	}
+};
+// src/game/climb.ts
+/** Rules of the climb on top of the simulation: lava, powers, zones. Fixed steps only, so a run can be played back exactly. */
+const dailySeed = (day) => day * 7919 + 3;
+var Climb = class {
+	sim = new Sim();
+	lava = new Lava();
+	stream;
+	day;
+	seed;
+	/** Twist of the daily route, -1 for a free climb. */
+	twist;
+	metres = 0;
+	zone = 0;
+	tick = 0;
+	until = {};
+	rocket;
+	/** `day` is 0 for a free climb. */
+	constructor(day, seed, onMake = () => {}, onDrop = () => {}) {
+		const s = this.sim;
+		this.day = day;
+		this.seed = seed;
+		this.twist = day ? day % TWISTS.length : -1;
+		s.air = 1;
+		if (this.twist === 0) s.gravity = 1080;
+		if (this.twist === 3) s.shield = 1;
+		this.rocket = this.twist === 2;
+		this.stream = new Streamer(s, (k) => {
+			const c = towerChunk(+k, seed);
+			onMake(c);
+			return c;
+		});
+		this.stream.onDrop = onDrop;
+		this.stream.sync(["0", "1"]);
+		s.spawn(0, -30);
+	}
+	tell(type) {
+		const s = this.sim;
+		s.events.push({
+			type,
+			x: s.x,
+			y: s.y,
+			nx: 0,
+			ny: -1,
+			v: 0
+		});
+	}
+	on(id) {
+		return (this.until[id] ?? 0) > this.metres;
+	}
+	get double() {
+		return this.twist === 1 || this.on("double");
+	}
+	/** One step of the world. The caller empties `sim.events` afterwards. */
+	step() {
+		const s = this.sim, { lava } = this;
+		if (this.rocket && s.launches > 0) {
+			this.rocket = false;
+			this.blast();
+		}
+		s.step();
+		this.tick++;
+		for (let i = 0, n = s.events.length; i < n; i++) {
+			const e = s.events[i];
+			if (e.type === "gem" && this.double) s.gems++;
+			else if (e.type === "power") this.take(POWERS[e.id ?? 0].id);
+		}
+		if (s.dead) return;
+		this.metres = Math.max(this.metres, Math.floor((-20 - s.y) / 30));
+		const c = Math.max(0, Math.floor(-s.y / CLIMB_CHUNK)), z = Math.floor(this.metres / ZONE);
+		this.stream.sync([
+			c - 1,
+			c,
+			c + 1
+		].filter((i) => i >= 0).map(String));
+		if (z > this.zone) {
+			this.zone = z;
+			this.tell("zone");
+		}
+		for (const b of this.stream.chunks) if (b.rest && b.rest === s.at) {
+			b.rest = null;
+			lava.rest(s.y);
+			this.tell("rest");
+		}
+		if (s.launches > 0 && s.boost <= 0) {
+			const was = lava.frozen;
+			if (lava.step(.008333333333333333, s.y, this.metres, isGold(this.metres, this.seed))) this.tell("erupt");
+			if (was > 0 && lava.frozen <= 0) this.tell("thaw");
+		}
+		if (s.boost <= 0 && s.y > lava.y - 12) {
+			if (s.shield > 0) {
+				s.shield--;
+				s.guard = 1.4;
+				s.at = s.cannon = null;
+				s.y = s.oy = lava.y - 20;
+				s.vy = -1500;
+				s.vx *= .3;
+				s.charge = s.air + 1;
+				s.airT = 0;
+				this.tell("saved");
+			} else {
+				s.dead = true;
+				s.at = s.cannon = null;
+				this.tell("die");
+				return;
+			}
+		}
+		s.air = this.on("wings") ? 2 : 1;
+		if (this.on("magnet")) {
+			for (const p of s.picks) if (p.kind === "gem" && !p.off) {
+				const dx = s.x - p.x, dy = s.y - p.y, d = Math.sqrt(dx * dx + dy * dy);
+				if (d < 380 && d > 1) {
+					const v = Math.min(d, (500 + (380 - d) * 3) * STEP);
+					p.x += dx / d * v;
+					p.y += dy / d * v;
+				}
+			}
+		}
+		if (Math.abs(s.x) > 540 && !s.at) {
+			s.x = clamp(s.x, -540, 540);
+			if (s.vx * s.x > 0) s.vx *= -.65;
+		}
+	}
+	blast() {
+		this.sim.boost = 1.25;
+		this.tell("blast");
+	}
+	take(id) {
+		const s = this.sim, { lava } = this;
+		if (id === "shield") s.shield = Math.min(2, s.shield + 1);
+		else if (id === "freeze") {
+			lava.frozen = 9;
+			lava.warn = lava.rage = 0;
+		} else if (id === "boost") this.blast();
+		else this.until[id] = this.metres + POWERS.find((q) => q.id === id).span;
+	}
+	/** Powers in use: metres (seconds for ice, hits for the shield) that are left. */
+	powers() {
+		const now = [], s = this.sim;
+		if (s.shield) now.push({
+			id: "shield",
+			left: s.shield
+		});
+		if (this.lava.frozen > 0) now.push({
+			id: "freeze",
+			left: Math.ceil(this.lava.frozen)
+		});
+		for (const id of [
+			"wings",
+			"magnet",
+			"double"
+		]) if (this.on(id)) now.push({
+			id,
+			left: this.until[id] - this.metres
+		});
+		return now;
+	}
+};
+const L = (ru, en, build) => ({
+	ru,
+	en,
+	build
+});
+const LEVELS = [
+	L("Держись!", "Stick With It", (b) => {
+		b.start(-90, -20);
+		b.isle(-60, 130, 460, 240);
+		b.isle(560, 40, 340, 420);
+		b.isle(1130, -190, 380, 300);
+		b.gem(260, -190, 560, -240, 850, -330);
+		b.goal(1150, -430);
+		b.label(260, -400, "Stick With It", "Stick With It", 92);
+		b.hint(150, -90, -45);
+	}),
+	L("По стенке", "Wall Hugger", (b) => {
+		b.start(0, -20);
+		b.isle(0, 110, 420, 200);
+		b.wall(-290, -470, 150, 620);
+		b.wall(290, -820, 150, 760);
+		b.wall(-290, -1290, 150, 520);
+		b.gem(170, -330, -150, -760, 150, -1330);
+		b.isle(230, -1560, 340, 130);
+		b.goal(250, -1710);
+		b.label(20, -250, "липнет ко всему", "sticks to anything", 54, .04);
+	}),
+	L("Бочки", "Barrel Hop", (b) => {
+		b.start(-40, -30);
+		b.isle(-60, 140, 400, 300);
+		b.barrel(480, -40);
+		b.barrel(980, -190, 12);
+		b.barrel(1430, -420, -18);
+		b.isle(1950, -300, 420, 420);
+		b.gem(480, -190, 1210, -480, 1690, -640);
+		b.goal(1980, -600);
+		b.hint(720, -160, -24);
+	}),
+	L("Колючий вопрос", "Prickly Matter", (b) => {
+		b.start(-60, -20);
+		b.isle(-60, 110, 360, 200);
+		b.isle(470, 60, 460, 260, { patch: [[
+			"t",
+			0,
+			.62,
+			3
+		]] });
+		b.wall(470, -560, 420, 120, { patch: [[
+			"b",
+			.05,
+			.95,
+			3
+		]] });
+		b.isle(1e3, -200, 260, 420, { patch: [[
+			"l",
+			0,
+			.45,
+			3
+		]] });
+		b.isle(1e3, -790, 460, 130, { patch: [[
+			"b",
+			0,
+			.55,
+			3
+		]] });
+		b.gem(470, -260, 780, 60, 1290, -560);
+		b.isle(1480, -480, 300, 160);
+		b.goal(1040, -950);
+	}),
+	L("Лифты", "Elevators", (b) => {
+		b.start(-20, -20);
+		b.isle(-20, 110, 340, 200);
+		b.isle(420, 60, 220, 84, { move: {
+			dy: -460,
+			T: 4.4
+		} });
+		b.isle(860, -520, 220, 84, { move: {
+			dx: 420,
+			T: 4.6
+		} });
+		b.wall(1640, -760, 150, 560, { patch: [[
+			"l",
+			.55,
+			1,
+			3
+		]] });
+		b.isle(1180, -1010, 200, 84, { move: {
+			dy: -300,
+			T: 3.8,
+			ph: .3
+		} });
+		b.isle(760, -1400, 380, 150);
+		b.gem(420, -560, 1410, -640, 1e3, -1500);
+		b.goal(720, -1560);
+	}),
+	L("Реактивная бочка", "Rocket Barrel", (b) => {
+		b.start(-60, -20);
+		b.isle(-60, 110, 380, 200);
+		b.rocket(330, -130, 0);
+		b.isle(1e3, 190, 700, 180, { patch: [[
+			"t",
+			.02,
+			.98,
+			3
+		]] });
+		b.wall(1660, -160, 130, 620, { patch: [[
+			"l",
+			.3,
+			.7,
+			3
+		]] });
+		b.isle(1200, -590, 280, 130);
+		b.rocket(900, -820, -60);
+		b.isle(1330, -1420, 420, 200);
+		b.gem(900, -240, 1430, -640, 1130, -1230);
+		b.goal(1350, -1600);
+		b.label(860, -420, "спрыгни вовремя!", "jump off in time!", 56);
+	}),
+	L("Грибной батут", "Shroom Boom", (b) => {
+		b.start(-80, -20);
+		b.isle(-40, 110, 420, 200);
+		b.isle(480, 190, 360, 160);
+		b.mush(480, 118);
+		b.isle(900, -250, 320, 150);
+		b.mush(960, -318, -14);
+		b.isle(520, -820, 340, 160);
+		b.gem(480, -300, 930, -560, 740, -870);
+		b.goal(490, -990);
+		b.hint(480, -80, -90);
+	}),
+	L("Лиана", "Swing Time", (b) => {
+		b.start(-40, -20);
+		b.isle(-40, 110, 360, 200);
+		b.wall(500, -120, 340, 70, {
+			swing: .7,
+			swingT: 3.4
+		});
+		b.wall(1e3, -330, 340, 70, {
+			swing: .9,
+			swingT: 3
+		});
+		b.isle(1e3, 240, 520, 140, { patch: [[
+			"t",
+			0,
+			1,
+			3
+		]] });
+		b.wall(1450, -560, 330, 70, { spin: 1.1 });
+		b.isle(1910, -700, 340, 260);
+		b.gem(500, -330, 1220, -560, 1450, -860);
+		b.goal(1930, -930);
+	}),
+	L("Шаткие листья", "Shaky Leaves", (b) => {
+		b.start(-40, -20);
+		b.isle(-40, 110, 340, 200);
+		b.crumble(380, -110);
+		b.crumble(760, -300);
+		b.crumble(400, -560);
+		b.crumble(20, -780);
+		b.isle(-330, -980, 220, 240, { patch: [[
+			"r",
+			.5,
+			1,
+			3
+		]] });
+		b.crumble(280, -1120);
+		b.gem(780, -470, -60, -950, 560, -1230);
+		b.isle(700, -1420, 340, 170);
+		b.goal(720, -1600);
+	}),
+	L("Ежи", "Urchins", (b) => {
+		b.start(-60, -20);
+		b.isle(-60, 110, 340, 200);
+		b.crawler(b.isle(440, 40, 380, 240), 90, .25);
+		const c = b.ball(960, -220, 150);
+		b.crawler(c, 95, .1);
+		b.crawler(c, 95, .6);
+		b.crawler(b.wall(620, -780, 150, 480), -110, .2);
+		b.isle(1080, -1e3, 340, 150);
+		b.gem(440, -190, 960, -450, 460, -780);
+		b.goal(1110, -1160);
+	}),
+	L("Светлячки", "Fireflies", (b) => {
+		b.start(-40, -20);
+		b.isle(-40, 110, 340, 200);
+		b.orb(520, -320, 1120, -430);
+		b.isle(1650, -240, 200, 520, { patch: [[
+			"l",
+			.55,
+			1,
+			3
+		]] });
+		b.isle(820, 220, 520, 130, { patch: [[
+			"t",
+			0,
+			1,
+			3
+		]] });
+		b.orb(1300, -900);
+		b.isle(820, -1080, 360, 150);
+		b.gem(820, -380, 1330, -620, 1060, -1180);
+		b.goal(780, -1240);
+		b.label(520, -520, "тяни прямо в полёте", "aim again in mid-air", 54);
+	}),
+	L("Сердце джунглей", "Heart of the Jungle", (b) => {
+		b.start(-40, -20);
+		b.isle(-40, 110, 320, 200);
+		b.isle(430, 140, 260, 130);
+		b.mush(430, 84, 12);
+		b.crawler(b.isle(860, -420, 300, 170), 90);
+		b.crumble(1240, -640);
+		b.wall(790, -900, 320, 66, { spin: 1 });
+		b.orb(500, -1e3);
+		b.isle(170, -1170, 260, 220, { patch: [[
+			"r",
+			.6,
+			1,
+			3
+		]] });
+		b.mush(170, -1270, 10);
+		b.isle(540, -1720, 400, 160);
+		b.gem(560, -420, 1240, -860, 310, -1540);
+		b.goal(570, -1890);
+	}),
+	L("Каток", "Ice Rink", (b) => {
+		b.start(-260, -120);
+		b.isle(-180, 60, 560, 200, {
+			mat: 1,
+			rot: 9
+		});
+		b.isle(560, 160, 480, 180, {
+			mat: 1,
+			rot: 6
+		});
+		b.isle(1220, 30, 300, 300);
+		b.isle(1640, -330, 260, 240, { mat: 1 });
+		b.gem(220, -140, 860, -90, 1440, -430);
+		b.isle(1200, -640, 300, 130);
+		b.goal(1190, -790);
+	}),
+	L("Ледяной колодец", "Ice Well", (b) => {
+		b.start(0, -20);
+		b.isle(0, 110, 460, 200);
+		b.wall(-290, -500, 150, 760, { mat: 1 });
+		b.wall(290, -640, 150, 760, { mat: 1 });
+		b.isle(-60, -960, 150, 80);
+		b.wall(-290, -1350, 150, 620, {
+			mat: 1,
+			patch: [[
+				"r",
+				0,
+				.3,
+				3
+			]]
+		});
+		b.wall(290, -1430, 150, 600, { mat: 1 });
+		b.gem(0, -420, 150, -1030, -60, -1520);
+		b.isle(-120, -1880, 360, 140);
+		b.goal(-130, -2040);
+	}),
+	L("Дуй сильнее", "Updraft", (b) => {
+		b.start(-40, -20);
+		b.isle(-40, 110, 340, 200);
+		b.wind(440, -500, 260, 1100, 0, -2250);
+		b.isle(900, -640, 300, 180, { patch: [[
+			"b",
+			0,
+			1,
+			3
+		]] });
+		b.wind(1300, -760, 300, 700, -900, -1500);
+		b.isle(1660, -540, 240, 260, { mat: 1 });
+		b.isle(800, -1180, 360, 160);
+		b.gem(440, -640, 1240, -940, 1060, -1240);
+		b.goal(770, -1350);
+	}),
+	L("Сосульки", "Icicles", (b) => {
+		b.start(-60, -20);
+		b.isle(-60, 110, 340, 200);
+		b.wall(480, -520, 520, 120, { patch: [[
+			"b",
+			.03,
+			.97,
+			3
+		]] });
+		b.isle(480, 120, 300, 130, { mat: 1 });
+		b.isle(980, 20, 240, 100, { move: {
+			dy: -380,
+			T: 4
+		} });
+		b.wall(1330, -430, 130, 560, { patch: [[
+			"l",
+			0,
+			.4,
+			3
+		]] });
+		b.isle(840, -860, 300, 130, { mat: 1 });
+		b.gem(480, -270, 1150, -560, 620, -1e3);
+		b.isle(300, -1e3, 280, 160);
+		b.goal(280, -1170);
+	}),
+	L("Перелётные", "Migratory", (b) => {
+		b.start(-40, -20);
+		b.isle(-40, 110, 320, 200);
+		b.orb(480, -380, 1470, -580);
+		b.barrel(980, -420);
+		b.saw(740, -330, 52, {
+			dy: -420,
+			T: 3
+		});
+		b.ball(1960, -380, 120, { mat: 1 });
+		b.orb(1640, -820);
+		b.isle(1160, -960, 300, 150);
+		b.gem(740, -620, 1230, -720, 1960, -580);
+		b.goal(1140, -1120);
+	}),
+	L("Лавина", "Avalanche", (b) => {
+		b.start(-200, -110);
+		b.isle(-140, 60, 460, 190, {
+			mat: 1,
+			rot: 8
+		});
+		b.crumble(420, -60);
+		b.wind(760, -480, 240, 860, 0, -2200);
+		b.crumble(1080, -760);
+		b.crumble(1460, -930);
+		b.wall(1800, -1120, 140, 520, { mat: 1 });
+		b.orb(1400, -1390);
+		b.saw(1100, -1290, 56, {
+			dy: -260,
+			T: 2.8
+		});
+		b.isle(700, -1460, 380, 180);
+		b.gem(760, -860, 1640, -1180, 1080, -1700);
+		b.goal(660, -1640);
+	}),
+	L("Заряжай", "Load Up", (b) => {
+		b.start(-60, -20);
+		b.isle(-60, 110, 340, 200);
+		b.cannon(400, -160, -45, 30, 3);
+		b.isle(1180, -480, 280, 300);
+		b.cannon(1500, -820, -115, 35, 2.6);
+		b.isle(900, -1430, 420, 160);
+		b.gem(760, -560, 1180, -780, 1210, -1390);
+		b.goal(860, -1600);
+		b.label(420, -420, "отпусти — бабах", "let go — kaboom", 54);
+	}),
+	L("Лесопилка", "Sawmill", (b) => {
+		b.start(-60, -20);
+		b.isle(-60, 110, 320, 200);
+		b.isle(560, 100, 620, 160);
+		b.saw(360, -10, 56, {
+			dx: 400,
+			T: 3.2
+		});
+		b.wall(1080, -240, 140, 560);
+		b.saw(1e3, -420, 50, {
+			dy: 340,
+			T: 2.8
+		});
+		b.isle(700, -620, 300, 110);
+		b.saw(700, -690, 46);
+		b.isle(260, -860, 260, 120);
+		b.gem(560, -160, 900, -300, 480, -960);
+		b.isle(700, -1190, 320, 150);
+		b.goal(720, -1350);
+	}),
+	L("Лазерное шоу", "Laser Show", (b) => {
+		b.start(0, -20);
+		b.isle(0, 110, 420, 200);
+		b.wall(-300, -700, 140, 1240);
+		b.wall(300, -700, 140, 1240);
+		b.laser(-230, -330, 230, -330, 2.4, .5, 0);
+		b.laser(-230, -640, 230, -640, 2.4, .5, .5);
+		b.laser(-230, -950, 230, -950, 2, .5, .2);
+		b.gem(0, -480, 0, -800, 0, -1130);
+		b.isle(40, -1530, 300, 130);
+		b.goal(40, -1690);
+	}),
+	L("Шестерни", "Clockwork", (b) => {
+		b.start(-60, -20);
+		b.isle(-60, 110, 320, 200);
+		b.gear(470, -90, 170, 8, .8);
+		b.gear(880, -400, 200, 9, -.7);
+		b.gear(470, -760, 170, 8, .9, { patch: [[
+			"t",
+			0,
+			1,
+			3
+		]] });
+		b.saw(200, -620, 46, {
+			dy: -300,
+			T: 3
+		});
+		b.gear(900, -1130, 180, 8, -.8);
+		b.gem(470, -330, 1130, -560, 660, -1e3);
+		b.isle(400, -1450, 340, 160);
+		b.goal(370, -1620);
+	}),
+	L("Конвейер ракет", "Rocket Line", (b) => {
+		b.start(-60, -20);
+		b.isle(-60, 110, 340, 200);
+		b.rocket(300, -190, -35);
+		b.saw(960, -470, 60, {
+			dy: 260,
+			T: 3
+		});
+		b.wall(1500, -1e3, 140, 420, { patch: [[
+			"l",
+			.4,
+			1,
+			3
+		]] });
+		b.isle(1160, -930, 260, 110);
+		b.rocket(900, -1110, 200);
+		b.laser(520, -1450, 520, -1050, 2.2, .45);
+		b.isle(40, -1500, 420, 170);
+		b.gem(760, -480, 1330, -1120, 420, -1250);
+		b.goal(20, -1680);
+	}),
+	L("Главный цех", "Main Floor", (b) => {
+		b.start(-60, -20);
+		b.isle(-60, 110, 320, 200);
+		b.cannon(360, -120, -60, 25, 2.8);
+		b.gear(780, -760, 180, 8, .8);
+		b.laser(1040, -560, 1500, -560, 2.4, .5);
+		b.wall(1560, -720, 130, 520);
+		b.saw(1200, -900, 54, {
+			dx: 220,
+			T: 2.6
+		});
+		b.isle(1240, -1190, 300, 110);
+		b.rocket(900, -1340, 215);
+		b.barrel(560, -1880);
+		b.isle(120, -1700, 260, 220, { patch: [[
+			"b",
+			0,
+			1,
+			3
+		]] });
+		b.gem(560, -700, 1420, -1020, 360, -1930);
+		b.isle(860, -2220, 380, 160);
+		b.goal(880, -2390);
+	}),
+	L("Маленький принц", "Little Prince", (b) => {
+		b.sim.gravity = 1050;
+		b.start(0, -150);
+		b.planet(0, 0, 110, 290);
+		b.planet(640, -160, 140, 340);
+		b.planet(1240, -520, 100, 270);
+		b.planet(820, -960, 130, 320);
+		b.gem(300, -170, 640, 70, 1100, -780);
+		b.goal(820, -1230);
+		b.label(330, -430, "у каждой планеты своё «вниз»", "every planet has its own “down”", 50);
+	}),
+	L("Порталы", "Portals", (b) => {
+		b.sim.gravity = 1e3;
+		b.start(-40, -20);
+		b.isle(-40, 110, 320, 200);
+		b.portal(460, -200, 460, -1150);
+		b.wall(760, -300, 120, 900, { patch: [[
+			"l",
+			0,
+			1,
+			3
+		]] });
+		b.isle(860, -1180, 280, 130);
+		b.portal(1240, -1420, 1180, -240);
+		b.isle(1330, 60, 380, 160);
+		b.gem(290, -330, 860, -1370, 1e3, -100);
+		b.goal(1380, -110);
+	}),
+	L("Спутники", "Satellites", (b) => {
+		b.sim.gravity = 1100;
+		b.start(0, -160);
+		b.planet(0, 0, 120, 300);
+		const p = b.planet(700, -240, 170, 400);
+		b.crawler(p, 130, .1);
+		b.crawler(p, 130, .6);
+		b.planet(1380, -640, 110, 280);
+		b.saw(1040, -640, 50, {
+			dx: 120,
+			dy: 380,
+			T: 3
+		});
+		b.planet(760, -1130, 150, 360, 1250, { patch: [[
+			"b",
+			.1,
+			.9,
+			3
+		]] });
+		b.gem(330, -260, 700, 60, 1100, -1050);
+		b.goal(700, -1440);
+	}),
+	L("Карусель", "Merry-Go-Round", (b) => {
+		b.sim.gravity = 1100;
+		b.start(0, -160);
+		b.planet(0, 0, 120, 300);
+		b.planet(620, -330, 150, 360, 1250, {
+			spin: .9,
+			patch: [[
+				"r",
+				0,
+				1,
+				3
+			]]
+		});
+		b.planet(140, -900, 140, 340, 1250, {
+			spin: -.9,
+			patch: [[
+				"t",
+				.1,
+				.9,
+				3
+			]]
+		});
+		b.planet(760, -1320, 150, 360, 1250, {
+			spin: 1.1,
+			patch: [[
+				"t",
+				0,
+				1,
+				3
+			]]
+		});
+		b.gem(620, -90, 420, -700, 360, -1330);
+		b.goal(1130, -1660);
+	}),
+	L("Червоточина", "Wormhole", (b) => {
+		b.sim.gravity = 1050;
+		b.start(-40, -20);
+		b.isle(-40, 110, 320, 200);
+		b.cannon(420, -240, -90, 65, 3.4);
+		b.portal(1180, -520, 180, -1360);
+		b.wall(900, -40, 120, 620, { patch: [[
+			"l",
+			0,
+			1,
+			3
+		], [
+			"t",
+			0,
+			1,
+			3
+		]] });
+		b.planet(720, -1480, 130, 330);
+		b.saw(1060, -1500, 52, {
+			dy: 280,
+			T: 2.6
+		});
+		b.orb(1290, -1720);
+		b.isle(1720, -1560, 340, 160);
+		b.gem(820, -620, 430, -1430, 1290, -1900);
+		b.goal(1750, -1720);
+	}),
+	L("Дом", "Home", (b) => {
+		b.sim.gravity = 1050;
+		b.start(0, -160);
+		b.planet(0, 0, 120, 300);
+		b.rocket(430, -180, -20);
+		b.planet(1320, -560, 160, 380, 1250, {
+			spin: .8,
+			patch: [[
+				"r",
+				0,
+				1,
+				3
+			]]
+		});
+		b.portal(1e3, -1020, -60, -1240);
+		b.crumble(340, -1330);
+		b.orb(620, -1560);
+		b.wall(960, -1640, 330, 70, { spin: 1.2 });
+		b.laser(1260, -1900, 1260, -1450, 2.2, .45);
+		b.planet(1640, -1840, 190, 440);
+		b.gem(800, -500, 160, -1470, 1240, -2060);
+		b.goal(1640, -2220);
+		b.label(1640, -2420, "Ты держался до конца!", "You stuck with it!", 84);
+	})
+];
+function buildLevel(i) {
+	const b = new Builder(Math.floor(i / 6), i * 101 + 7);
+	LEVELS[i].build(b);
+	let low = -1e9;
+	for (const o of b.sim.bodies) low = Math.max(low, o.hy + Math.max(0, o.move?.dy ?? 0) + o.br);
+	b.sim.killY = low + 420;
+	return b;
+}
+const aimOf = (q) => {
+	const a = q.a / 65536 * TAU;
+	return {
+		x: dcos(a),
+		y: dsin(a),
+		p: q.p / 255
+	};
+};
+const shoot = (s, q) => {
+	const v = aimOf(q);
+	return s.launch(v.x, v.y, v.p);
+};
+const ABC$1 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+/** Longest run worth keeping: 40 minutes. */
+const MAX_END = 2400 / STEP;
+/** Returns null for anything that is not a tape of this version. */
+function unpack(s) {
+	if (typeof s !== "string" || s.length > 2e4) return null;
+	const m = /^(\d+)\.([cl])\.([0-9a-z]{1,6})\.([0-9a-z]{1,7})\.([0-9a-z]{1,5})\.([\w-]*)$/.exec(s);
+	if (!m || +m[1] !== 1) return null;
+	const q = {
+		kind: m[2],
+		n: parseInt(m[3], 36),
+		seed: parseInt(m[4], 36),
+		end: parseInt(m[5], 36),
+		shots: []
+	}, b = [];
+	if (q.end > MAX_END || q.kind === "l" && q.n >= LEVELS.length) return null;
+	for (let i = 0; i < m[6].length; i += 4) {
+		let v = 0;
+		const n = Math.min(4, m[6].length - i);
+		for (let k = 0; k < 4; k++) v = v << 6 | (k < n ? ABC$1.indexOf(m[6][i + k]) : 0);
+		for (let k = 0; k < n - 1; k++) b.push(v >> 16 - k * 8 & 255);
+	}
+	let t = 0;
+	for (let i = 0; i < b.length;) {
+		let d = 0, k = 0;
+		for (; b[i] & 128 && k < 21; k += 7) d |= (b[i++] & 127) << k;
+		d |= b[i++] << k;
+		t += d;
+		if (i + 3 > b.length || t > q.end) return null;
+		q.shots.push({
+			t,
+			a: b[i] << 8 | b[i + 1],
+			p: b[i + 2]
+		});
+		i += 3;
+	}
+	return q;
+}
+/** A level at the moment the player takes over. */
+function openLevel(i) {
+	const b = buildLevel(i), s = b.sim;
+	for (let t = 0; t < 1.5 && !s.at; t += STEP) s.step();
+	s.events.length = 0;
+	s.launches = 0;
+	return b;
+}
+/** Plays a tape without a screen. `breathe` lets the caller do other work during a long one. */
+async function judge(q, breathe = async () => {}) {
+	const c = q.kind === "c" ? new Climb(q.n, q.seed) : null, s = c?.sim ?? openLevel(q.n).sim;
+	let t = 0, i = 0;
+	for (; t <= q.end + 2 && !s.dead && !s.won; t++) {
+		while (q.shots[i]?.t === t) shoot(s, q.shots[i++]);
+		if (c) c.step();
+		else s.step();
+		s.events.length = 0;
+		if (t % 1200 === 1199) await breathe();
+	}
+	return {
+		won: s.won,
+		metres: c?.metres ?? 0,
+		launches: s.launches,
+		gems: s.gems,
+		ticks: t
+	};
+}
 // server/board.ts
 /** Leaderboards. Scores come from the client, so a run is opened first and its height is checked against the clock. */
 /** Nobody climbs faster: the best human runs stay under 10 m/s; the head start covers the powers that throw you up. */
@@ -36,9 +2714,11 @@ const TOP = 50;
 const utcDay = (now) => Math.floor(now / 864e5);
 var Board = class {
 	store;
+	tapes;
 	runs = /* @__PURE__ */ new Map();
-	constructor(store) {
+	constructor(store, tapes = null) {
 		this.store = store;
+		this.tapes = tapes;
 	}
 	/** Opens a run; `day` is 0 for a free climb. Players live in different time zones, so neighbours of the UTC day are fine. */
 	open(user, day, now = Date.now()) {
@@ -52,14 +2732,65 @@ var Board = class {
 		});
 		return id;
 	}
-	/** Closes a run once. Returns false for unknown, foreign or impossible results. */
-	submit(user, run, metres, now = Date.now()) {
+	/** Closes a run once. Returns false for unknown, foreign or impossible results. `done` resolves when the tape of a record is in place. */
+	done = Promise.resolve();
+	submit(user, run, metres, now = Date.now(), tape = "") {
 		const r = this.runs.get(run);
 		if (!r || r.user !== user) return false;
 		this.runs.delete(run);
 		if (now - r.at > RUN_TTL || !Number.isInteger(metres) || metres < 1 || metres > (now - r.at) / 1e3 * MAX_SPEED + HEAD_START) return false;
-		this.store.score(user, metres, r.day, now);
+		const fell = this.store.score(user, metres, r.day, now), slots = [...fell.best ? ["c"] : [], ...fell.day ? ["d" + r.day] : []];
+		if (this.tapes && slots.length) {
+			for (const s of slots) this.tapes.drop(this.store.keyOf(user), s);
+			if (r.day) this.tapes.prune(r.day);
+			if (tape) this.done = this.keep(user, tape, metres, r.day, slots);
+		}
 		return true;
+	}
+	async keep(user, tape, metres, day, slots) {
+		const q = unpack(tape), t = this.tapes, key = this.store.keyOf(user);
+		if (q?.kind !== "c" || q.n !== day) return;
+		const got = await t.check(tape);
+		if (got?.metres !== metres) {
+			console.log("a tape does not match its result:", metres, got?.metres);
+			return;
+		}
+		for (const s of slots) {
+			const u = this.store.data.users[user];
+			if ((s === "c" ? u?.best : u && this.store.data.days[day]?.[user])?.[0] === metres) await t.write(key, s, tape);
+		}
+	}
+	/** A finished level: the server plays the tape and believes only its own eyes. */
+	async pass(user, tape, now = Date.now()) {
+		const q = unpack(tape), t = this.tapes;
+		if (q?.kind !== "l" || !t) return null;
+		const got = await t.check(tape), key = this.store.keyOf(user), slot = "l" + q.n;
+		if (!got?.won) return null;
+		if (this.store.passed(user, q.n, got.launches, got.ticks, now, !t.has(key, slot))) await t.write(key, slot, tape);
+		return q.n;
+	}
+	passes(level, user) {
+		const { users } = this.store.data, mine = users[user]?.friends ?? {}, t = this.tapes;
+		const all = Object.keys(users).filter((id) => users[id].way?.[level] && t?.has(this.store.keyOf(id), "l" + level)).map((id) => ({
+			id,
+			w: users[id].way[level]
+		})).sort((a, b) => a.w[0] - b.w[0] || a.w[1] - b.w[1] || a.w[2] - b.w[2]);
+		const row = (q, i) => ({
+			k: this.store.keyOf(q.id),
+			look: this.store.lookOf(q.id),
+			n: i + 1,
+			name: users[q.id].name,
+			v: q.w[0],
+			t: Math.round(q.w[1] / 12) / 10,
+			me: q.id === user,
+			fr: !!mine[q.id],
+			tp: true
+		}), at = all.findIndex((q) => q.id === user);
+		return {
+			top: all.slice(0, 30).map(row),
+			me: at < 0 ? null : row(all[at], at),
+			total: all.length
+		};
 	}
 	view(kind, day, user, friends) {
 		const { users, days } = this.store.data, mine = users[user]?.friends ?? {}, today = days[day] ?? {};
@@ -78,7 +2809,8 @@ var Board = class {
 			name: users[q.id].name,
 			v: q.v[0],
 			me: q.id === user,
-			fr: !!mine[q.id]
+			fr: !!mine[q.id],
+			...kind !== "rank" && this.tapes?.has(this.store.keyOf(q.id), kind === "day" ? "d" + day : "c") ? { tp: true } : {}
 		});
 		const at = all.findIndex((q) => q.id === user);
 		return {
@@ -135,15 +2867,6 @@ var News = class {
 		}
 	}
 };
-/** Goo level by round time in seconds: identical on both phones without any traffic. */
-function duelGoo(t) {
-	const s = Math.max(0, t), k = Math.min(s, 80);
-	return 620 - (75 * k + 1.7 * k * k + (s - k) * 347);
-}
-/** Whether goo has covered everything a blob ever reached: such a blob is dead, even if its phone is silent. */
-const drowned = (metres, t) => duelGoo(t) < -20 - (metres + 1) * 30;
-// src/core/math.ts
-const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 // src/net/rank.ts
 /** Ranks of random duels. Shared by the game and the server, so both always agree on the numbers. */
 /** Water grows: from a drop to a tsunami. */
@@ -428,17 +3151,40 @@ var Store = class {
 		this.dirty = true;
 		if (u.pr && u.pr.lv > 0) this.settled(id);
 	}
-	/** Keeps the best result; `day` is 0 outside the daily route. */
+	/** Keeps the best result; `day` is 0 outside the daily route. Tells which records have fallen. */
 	score(id, metres, day, at) {
+		const fell = {
+			best: false,
+			day: false
+		};
 		const u = this.data.users[id], { days } = this.data;
-		if (!u) return;
-		if (metres > (u.best?.[0] ?? 0)) u.best = [metres, at];
+		if (!u) return fell;
+		if (metres > (u.best?.[0] ?? 0)) {
+			u.best = [metres, at];
+			fell.best = true;
+		}
 		if (day) {
 			const d = days[day] ??= {};
-			if (metres > (d[id]?.[0] ?? 0)) d[id] = [metres, at];
+			if (metres > (d[id]?.[0] ?? 0)) {
+				d[id] = [metres, at];
+				fell.day = true;
+			}
 			for (const k of Object.keys(days)) if (+k < day - 7) delete days[k];
 		}
 		this.dirty = true;
+		return fell;
+	}
+	/** A checked passage of a level; true when it beats the player's own one: fewer launches, then less time. */
+	passed(id, level, launches, ticks, at, force = false) {
+		const u = this.data.users[id], was = u?.way?.[level];
+		if (!u || was && !force && (was[0] < launches || was[0] === launches && was[1] <= ticks)) return false;
+		(u.way ??= {})[level] = [
+			launches,
+			ticks,
+			at
+		];
+		this.dirty = true;
+		return true;
 	}
 	befriend(a, b) {
 		const { users } = this.data;
@@ -1322,6 +4068,73 @@ var Stories = class {
 		return v && now - v.at <= TTL ? v.img : null;
 	}
 };
+// server/tapes.ts
+/** Recorded runs, one small file each. A run is kept only when playing it back gives the claimed result. */
+const isSlot = (s) => /^(c|d\d{1,6}|l\d{1,2})$/.test(s);
+const pause = () => new Promise((ok) => setImmediate(ok));
+var Tapes = class {
+	dir;
+	have = /* @__PURE__ */ new Set();
+	/** One tape is checked at a time: duels run in the same process. */
+	line = Promise.resolve();
+	waiting = 0;
+	constructor(dir) {
+		this.dir = dir;
+		mkdirSync(dir, {
+			recursive: true,
+			mode: 448
+		});
+		for (const f of readdirSync(dir)) {
+			const m = /^(\d+)-([a-f0-9]{16})-(c|d\d+|l\d+)\.txt$/.exec(f);
+			if (m && +m[1] === 1) this.have.add(`${m[2]}-${m[3]}`);
+		}
+	}
+	file(name) {
+		return join(this.dir, `1-${name}.txt`);
+	}
+	has(key, slot) {
+		return this.have.has(`${key}-${slot}`);
+	}
+	async read(key, slot) {
+		return this.has(key, slot) ? readFile(this.file(`${key}-${slot}`), "utf8").catch(() => null) : null;
+	}
+	async write(key, slot, tape) {
+		const name = `${key}-${slot}`, file = this.file(name);
+		await writeFile(file + ".tmp", tape, { mode: 384 });
+		await rename(file + ".tmp", file);
+		this.have.add(name);
+	}
+	remove(name) {
+		this.have.delete(name);
+		try {
+			unlinkSync(this.file(name));
+		} catch {}
+	}
+	drop(key, slot) {
+		if (this.has(key, slot)) this.remove(`${key}-${slot}`);
+	}
+	forget(key) {
+		for (const n of [...this.have]) if (n.startsWith(key + "-")) this.remove(n);
+	}
+	/** Daily routes are kept as long as their boards. */
+	prune(day) {
+		for (const n of [...this.have]) {
+			const m = /-d(\d+)$/.exec(n);
+			if (m && +m[1] < day - 7) this.remove(n);
+		}
+	}
+	/** Plays the tape back; null when it is broken or the server is too busy. */
+	check(tape) {
+		const q = unpack(tape);
+		if (!q || this.waiting >= 20 || q.kind === "c" && q.n && q.seed !== dailySeed(q.n)) return Promise.resolve(null);
+		this.waiting++;
+		const job = this.line.then(() => judge(q, pause)).catch(() => null).finally(() => {
+			this.waiting--;
+		});
+		this.line = job;
+		return job;
+	}
+};
 // server/main.ts
 /**
 * Duel server. Listens on localhost only; the site backend forwards /api/stick/* here.
@@ -1373,7 +4186,8 @@ function isAgent(q) {
 	return !!agentKey && a.length === b.length && timingSafeEqual(a, b);
 }
 const stories = new Stories();
-const board = new Board(store);
+const tapes = new Tapes(join(dir, "tapes"));
+const board = new Board(store, tapes);
 const rooms = new Rooms({
 	store,
 	token: env.BOT_TOKEN ?? "",
@@ -1456,11 +4270,11 @@ async function binary(q, limit) {
 	}
 	return Buffer.concat(parts);
 }
-async function body(q) {
+async function body(q, limit = 8192) {
 	let s = "";
 	for await (const c of q) {
 		s += c;
-		if (s.length > 8192) throw new Error("too large");
+		if (s.length > limit) throw new Error("too large");
 	}
 	return JSON.parse(s);
 }
@@ -1491,6 +4305,7 @@ async function handle(q, r) {
 		if (m.op === "touch") store.touch(String(m.id), String(m.name), String(m.lang), String(m.src), rooms.inviter(String(m.start ?? "")));
 		if (m.op === "forget") {
 			rooms.kick(String(m.id));
+			tapes.forget(store.keyOf(String(m.id)));
 			store.forget(String(m.id));
 		}
 		if (m.op === "ack") pending.get(m.n)?.(!!m.ok);
@@ -1513,6 +4328,7 @@ async function handle(q, r) {
 		const id = String(p.id);
 		rooms.kick(id);
 		stories.forget(id);
+		tapes.forget(store.keyOf(id));
 		store.forget(id);
 		return json(r, 200);
 	}
@@ -1532,18 +4348,34 @@ async function handle(q, r) {
 	}
 	if (path === "/profile" && !post) {
 		const id = store.byKey(u.searchParams.get("k") ?? "");
-		return id ? json(r, 200, store.profile(id, String(player(q)?.id ?? ""), rooms.isOnline(id))) : json(r, 404);
+		return id ? json(r, 200, {
+			...store.profile(id, String(player(q)?.id ?? ""), rooms.isOnline(id)),
+			...tapes.has(store.keyOf(id), "c") ? { tp: true } : {}
+		}) : json(r, 404);
+	}
+	if (path === "/tape" && !post) {
+		const k = u.searchParams.get("k") ?? "", slot = u.searchParams.get("s") ?? "", t = store.byKey(k) && isSlot(slot) ? await tapes.read(k, slot) : null;
+		return t ? json(r, 200, { t }) : json(r, 404);
+	}
+	if (path === "/passes" && !post) return json(r, 200, board.passes(Math.floor(Number(u.searchParams.get("n")) || 0), String(player(q)?.id ?? "")));
+	if (path === "/pass" && post) {
+		const p = player(q);
+		if (!p) return json(r, 403);
+		const id = String(p.id), m = await body(q, 24e3);
+		store.touch(id, cleanName(p.first_name), p.language_code ?? "en", sourceOf(p.start), rooms.inviter(p.start));
+		const n = await board.pass(id, String(m?.t ?? ""));
+		return n === null ? json(r, 400) : json(r, 200, board.passes(n, id));
 	}
 	if ((path === "/run" || path === "/score") && post) {
 		const p = player(q);
 		if (!p) return json(r, 403);
-		const id = String(p.id), m = await body(q), day = Math.floor(Number(m?.day) || 0);
+		const id = String(p.id), m = await body(q, 24e3), day = Math.floor(Number(m?.day) || 0);
 		store.touch(id, cleanName(p.first_name), p.language_code ?? "en", sourceOf(p.start), rooms.inviter(p.start));
 		if (path === "/run") {
 			const run = board.open(id, day);
 			return run ? json(r, 200, { id: run }) : json(r, 400);
 		}
-		if (!board.submit(id, String(m?.id), Number(m?.m))) return json(r, 400);
+		if (!board.submit(id, String(m?.id), Number(m?.m), Date.now(), typeof m?.t === "string" ? m.t : "")) return json(r, 400);
 		return json(r, 200, board.view(day ? "day" : "climb", day, id, false));
 	}
 	if (path === "/story" && post) {
