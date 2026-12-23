@@ -979,7 +979,7 @@ var Rooms = class {
 		} else r.timer = setTimeout(() => this.go(r), this.d.pause ?? 3200);
 	}
 	seek(c) {
-		if (this.queue.some((q) => q.c === c)) return;
+		if (this.queue.some((q) => q.c === c) || c.room?.rnd && !c.room.over) return;
 		this.leave(c);
 		this.queue.push({
 			c,
