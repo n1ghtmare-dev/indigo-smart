@@ -2704,6 +2704,85 @@ async function judge(q, breathe = async () => {}) {
 		ticks: t
 	};
 }
+// src/net/league.ts
+/** Calendar of the weekly league. Shared by the game and the server, so both always mean the same week. */
+const DAY = 864e5;
+/** Weeks run from Monday to Sunday; `day` is the number of the daily route. */
+const weekOf = (day) => Math.floor((day + 3) / 7);
+const mondayOf = (week) => week * 7 - 3;
+/** The week closes on Monday at noon in Moscow: by then Sunday is over for players in America too. */
+const closeOf = (week) => (mondayOf(week) + 7) * DAY + 324e5;
+// server/league.ts
+/**
+* Weekly league: the best daily routes of the week added together. Only runs that the server has played back itself
+* count, so a made-up number cannot win a prize.
+*/
+/** Runs sent just before the end may still be waiting for their check. */
+const GRACE = 6e5;
+const sum = (r) => Object.values(r.d).reduce((s, m) => s + m, 0);
+var League = class {
+	store;
+	constructor(store) {
+		this.store = store;
+	}
+	/** Whether this result would improve the player's week, so its tape is worth checking. `at` is when it was sent. */
+	wants(id, day, metres, at) {
+		const w = weekOf(day), { league, podium, users } = this.store.data;
+		return day > 0 && !!users[id] && at < closeOf(w) && w > podium.w && metres > (league[w]?.[id]?.d[day] ?? 0);
+	}
+	/** Adds a checked result. */
+	add(id, day, metres, at) {
+		if (!this.wants(id, day, metres, at)) return;
+		const r = (this.store.data.league[weekOf(day)] ??= {})[id] ??= {
+			d: {},
+			at
+		};
+		r.d[day] = metres;
+		r.at = Math.max(r.at, at);
+		this.store.touched();
+	}
+	/** The whole table, best first. Equal sums: whoever got there first stays ahead. */
+	table(week) {
+		const { league, users } = this.store.data;
+		return Object.entries(league[week] ?? {}).filter(([id]) => users[id]).map(([id, r]) => ({
+			id,
+			v: [sum(r), r.at],
+			days: Object.keys(r.d).length
+		})).sort((a, b) => b.v[0] - a.v[0] || a.v[1] - b.v[1]);
+	}
+	/** Closes the weeks that are over and hands out the prizes, each week exactly once. */
+	settle(now = Date.now()) {
+		const { data } = this.store;
+		for (const w of Object.keys(data.league).map(Number).sort((a, b) => a - b)) {
+			if (now < closeOf(w) + GRACE) continue;
+			const top = this.table(w).slice(0, 3);
+			top.forEach(({ id, v }, i) => {
+				const u = data.users[id];
+				u.won = [...u.won ?? [], {
+					w,
+					n: i + 1,
+					v: v[0]
+				}].slice(-20);
+			});
+			data.podium = {
+				w,
+				top: top.map(({ id, v }) => ({
+					id,
+					v: v[0]
+				}))
+			};
+			delete data.league[w];
+			this.store.touched();
+		}
+	}
+	/** The week before is over, but its prizes are not given yet. */
+	counting(week) {
+		return !!this.store.data.league[week - 1];
+	}
+	won(id) {
+		return this.store.data.users[id]?.won ?? [];
+	}
+};
 // server/board.ts
 /** Leaderboards. Scores come from the client, so a run is opened first and its height is checked against the clock. */
 /** Nobody climbs faster: the best human runs stay under 10 m/s; the head start covers the powers that throw you up. */
@@ -2715,10 +2794,12 @@ const utcDay = (now) => Math.floor(now / 864e5);
 var Board = class {
 	store;
 	tapes;
+	league;
 	runs = /* @__PURE__ */ new Map();
 	constructor(store, tapes = null) {
 		this.store = store;
 		this.tapes = tapes;
+		this.league = new League(store);
 	}
 	/** Opens a run; `day` is 0 for a free climb. Players live in different time zones, so neighbours of the UTC day are fine. */
 	open(user, day, now = Date.now()) {
@@ -2740,21 +2821,23 @@ var Board = class {
 		this.runs.delete(run);
 		if (now - r.at > RUN_TTL || !Number.isInteger(metres) || metres < 1 || metres > (now - r.at) / 1e3 * MAX_SPEED + HEAD_START) return false;
 		const fell = this.store.score(user, metres, r.day, now), slots = [...fell.best ? ["c"] : [], ...fell.day ? ["d" + r.day] : []];
-		if (this.tapes && slots.length) {
+		if (this.tapes) {
 			for (const s of slots) this.tapes.drop(this.store.keyOf(user), s);
-			if (r.day) this.tapes.prune(r.day);
-			if (tape) this.done = this.keep(user, tape, metres, r.day, slots);
+			if (r.day && slots.length) this.tapes.prune(r.day);
+			if (tape && (slots.length || this.league.wants(user, r.day, metres, now))) this.done = this.keep(user, tape, metres, r.day, slots, now);
 		}
 		return true;
 	}
-	async keep(user, tape, metres, day, slots) {
+	async keep(user, tape, metres, day, slots, at) {
 		const q = unpack(tape), t = this.tapes, key = this.store.keyOf(user);
 		if (q?.kind !== "c" || q.n !== day) return;
+		for (let i = 0; t.full && i < 60; i++) await new Promise((ok) => setTimeout(ok, 2e3));
 		const got = await t.check(tape);
 		if (got?.metres !== metres) {
 			console.log("a tape does not match its result:", metres, got?.metres);
 			return;
 		}
+		this.league.add(user, day, metres, at);
 		for (const s of slots) {
 			const u = this.store.data.users[user];
 			if ((s === "c" ? u?.best : u && this.store.data.days[day]?.[user])?.[0] === metres) await t.write(key, s, tape);
@@ -2792,7 +2875,8 @@ var Board = class {
 			total: all.length
 		};
 	}
-	view(kind, day, user, friends) {
+	view(kind, day, user, friends, now = Date.now()) {
+		if (kind === "week") return this.week(day, user, friends, now);
 		const { users, days } = this.store.data, mine = users[user]?.friends ?? {}, today = days[day] ?? {};
 		const value = (id) => {
 			const u = users[id];
@@ -2817,6 +2901,37 @@ var Board = class {
 			top: all.slice(0, TOP).map(row),
 			me: at < 0 ? null : row(all[at], at),
 			total: all.length
+		};
+	}
+	week(day, user, friends, now) {
+		const { users, podium } = this.store.data, mine = users[user]?.friends ?? {}, w = weekOf(Math.abs(day - utcDay(now)) <= 1 ? day : utcDay(now));
+		const all = this.league.table(w).filter((q) => !friends || q.id === user || mine[q.id]), at = all.findIndex((q) => q.id === user);
+		const row = (q, i) => ({
+			k: this.store.keyOf(q.id),
+			look: this.store.lookOf(q.id),
+			n: i + 1,
+			name: users[q.id].name,
+			v: q.v[0],
+			days: q.days,
+			me: q.id === user,
+			fr: !!mine[q.id]
+		});
+		return {
+			top: all.slice(0, TOP).map(row),
+			me: at < 0 ? null : row(all[at], at),
+			total: all.length,
+			league: {
+				week: w,
+				ends: closeOf(w),
+				...this.league.counting(w) ? { wait: true } : {},
+				won: this.league.won(user),
+				past: podium.top.filter((p) => users[p.id]).map((p) => ({
+					k: this.store.keyOf(p.id),
+					name: users[p.id].name,
+					look: this.store.lookOf(p.id),
+					v: p.v
+				}))
+			}
 		};
 	}
 };
@@ -2978,7 +3093,12 @@ var Store = class {
 		days: {},
 		log: {},
 		news: [],
-		salt: ""
+		salt: "",
+		league: {},
+		podium: {
+			w: 0,
+			top: []
+		}
 	};
 	constructor(file) {
 		this.file = file;
@@ -3242,7 +3362,8 @@ var Store = class {
 			if (u.by === id) delete u.by;
 			if (u.refs?.includes(id)) u.refs = u.refs.filter((r) => r !== id);
 		}
-		for (const d of Object.values(days)) delete d[id];
+		for (const d of [...Object.values(days), ...Object.values(this.data.league)]) delete d[id];
+		this.data.podium.top = this.data.podium.top.filter((p) => p.id !== id);
 		this.dirty = true;
 		this.flush();
 	}
@@ -3302,6 +3423,10 @@ var Store = class {
 	told(ids) {
 		const s = new Set(ids);
 		this.data.news = this.data.news.filter((id) => !s.has(id));
+		this.dirty = true;
+	}
+	/** Something in `data` was changed from outside: save it. */
+	touched() {
 		this.dirty = true;
 	}
 	setAdmin(id) {
@@ -3517,7 +3642,8 @@ var Rooms = class {
 				code: "",
 				by: "",
 				list: []
-			}
+			},
+			...u?.won ? { won: u.won } : {}
 		});
 	}
 	friends(id) {
@@ -4078,6 +4204,10 @@ var Tapes = class {
 	/** One tape is checked at a time: duels run in the same process. */
 	line = Promise.resolve();
 	waiting = 0;
+	/** Too many tapes are waiting: new ones would be turned away. */
+	get full() {
+		return this.waiting >= 20;
+	}
 	constructor(dir) {
 		this.dir = dir;
 		mkdirSync(dir, {
@@ -4126,7 +4256,7 @@ var Tapes = class {
 	/** Plays the tape back; null when it is broken or the server is too busy. */
 	check(tape) {
 		const q = unpack(tape);
-		if (!q || this.waiting >= 20 || q.kind === "c" && q.n && q.seed !== dailySeed(q.n)) return Promise.resolve(null);
+		if (!q || this.full || q.kind === "c" && q.n && q.seed !== dailySeed(q.n)) return Promise.resolve(null);
 		this.waiting++;
 		const job = this.line.then(() => judge(q, pause)).catch(() => null).finally(() => {
 			this.waiting--;
@@ -4188,6 +4318,8 @@ function isAgent(q) {
 const stories = new Stories();
 const tapes = new Tapes(join(dir, "tapes"));
 const board = new Board(store, tapes);
+board.league.settle();
+setInterval(() => board.league.settle(), 6e4);
 const rooms = new Rooms({
 	store,
 	token: env.BOT_TOKEN ?? "",
@@ -4341,6 +4473,7 @@ async function handle(q, r) {
 		const kind = u.searchParams.get("b");
 		if (![
 			"day",
+			"week",
 			"climb",
 			"rank"
 		].includes(kind)) return json(r, 400);
