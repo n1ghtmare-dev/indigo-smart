@@ -1893,16 +1893,19 @@ var Climb = class {
 	seed;
 	/** Twist of the daily route, -1 for a free climb. */
 	twist;
+	/** Every choice of two powers is a real one. Runs recorded before that rule are played back without it. */
+	fair;
 	metres = 0;
 	zone = 0;
 	tick = 0;
 	until = {};
 	rocket;
 	/** `day` is 0 for a free climb. */
-	constructor(day, seed, onMake = () => {}, onDrop = () => {}) {
+	constructor(day, seed, onMake = () => {}, onDrop = () => {}, fair = true) {
 		const s = this.sim;
 		this.day = day;
 		this.seed = seed;
+		this.fair = fair;
 		this.twist = day ? day % TWISTS.length : -1;
 		s.air = 1;
 		if (this.twist === 0) s.gravity = 1080;
@@ -1956,6 +1959,7 @@ var Climb = class {
 			c,
 			c + 1
 		].filter((i) => i >= 0).map(String));
+		if (this.fair && (s.shield > 1 || this.twist === 1)) this.swap();
 		if (z > this.zone) {
 			this.zone = z;
 			this.tell("zone");
@@ -2002,6 +2006,21 @@ var Climb = class {
 		if (Math.abs(s.x) > 540 && !s.at) {
 			s.x = clamp(s.x, -540, 540);
 			if (s.vx * s.x > 0) s.vx *= -.65;
+		}
+	}
+	/** Taking it would change nothing: no room for a third shield, and drops are doubled the whole day already. */
+	idle(k) {
+		const { id } = POWERS[k];
+		return id === "shield" ? this.sim.shield > 1 : id === "double" && this.twist === 1;
+	}
+	/** Puts another power in the place of an idle one, never the same as its neighbour. */
+	swap() {
+		const { picks } = this.sim, n = POWERS.length;
+		for (const p of picks) if (p.kind === "power" && !p.off && this.idle(p.power)) {
+			const pair = picks.find((q) => q !== p && q.kind === "power" && q.y === p.y)?.power;
+			let k = (p.power + 1 + Math.round(-p.y) % (n - 1)) % n;
+			while (k === pair || this.idle(k)) k = (k + 1) % n;
+			p.power = k;
 		}
 	}
 	blast() {
@@ -2645,10 +2664,11 @@ const MAX_END = 2400 / STEP;
 /** Returns null for anything that is not a tape of this version. */
 function unpack(s) {
 	if (typeof s !== "string" || s.length > 2e4) return null;
-	const m = /^(\d+)\.([cl])\.([0-9a-z]{1,6})\.([0-9a-z]{1,7})\.([0-9a-z]{1,5})\.([\w-]*)$/.exec(s);
+	const m = /^(\d+)\.([clf])\.([0-9a-z]{1,6})\.([0-9a-z]{1,7})\.([0-9a-z]{1,5})\.([\w-]*)$/.exec(s);
 	if (!m || +m[1] !== 1) return null;
 	const q = {
-		kind: m[2],
+		...m[2] === "f" ? { fair: true } : {},
+		kind: m[2] === "l" ? "l" : "c",
 		n: parseInt(m[3], 36),
 		seed: parseInt(m[4], 36),
 		end: parseInt(m[5], 36),
@@ -2677,6 +2697,8 @@ function unpack(s) {
 	}
 	return q;
 }
+/** The tower of a tape under the rules it was climbed by. */
+const climbOf = (q) => new Climb(q.n, q.seed, void 0, void 0, !!q.fair);
 /** A level at the moment the player takes over. */
 function openLevel(i) {
 	const b = buildLevel(i), s = b.sim;
@@ -2687,7 +2709,7 @@ function openLevel(i) {
 }
 /** Plays a tape without a screen. `breathe` lets the caller do other work during a long one. */
 async function judge(q, breathe = async () => {}) {
-	const c = q.kind === "c" ? new Climb(q.n, q.seed) : null, s = c?.sim ?? openLevel(q.n).sim;
+	const c = q.kind === "c" ? climbOf(q) : null, s = c?.sim ?? openLevel(q.n).sim;
 	let t = 0, i = 0;
 	for (; t <= q.end + 2 && !s.dead && !s.won; t++) {
 		while (q.shots[i]?.t === t) shoot(s, q.shots[i++]);
