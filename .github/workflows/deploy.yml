@@ -150,6 +150,12 @@ jobs:
               m=$(mktemp -d)
               openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in media-space/pack.enc -pass env:MEDIA_KEY | tar -xzf - -C "$m"
               [ -s "$m/media/index.html" ]
+              # Ролики лежат отдельными файлами, чтобы новый не тянул за собой старые.
+              mkdir -p "$m/media/videos"
+              for f in media-space/videos/*.enc; do
+                [ -e "$f" ] || continue
+                openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$f" -pass env:MEDIA_KEY -out "$m/media/videos/$(basename "$f" .enc).bin"
+              done
               ssh site "mkdir -p $SITE_ROOT/plans/media"
               $RSYNC --delete "$m/media/" "site:$SITE_ROOT/plans/media/"
               rm -rf "$m"
@@ -193,7 +199,8 @@ jobs:
                 curl -s -m 15 -H 'Accept: text/html' "$base/" | grep -q 'name="code"' || bad "на корне нет формы входа по коду"
                 curl -sf -m 15 -o /dev/null "$base/thumbs/cosmograph.webp" || bad "файлы хаба не доехали"
                 # Медийное пространство обязано быть закрыто, доступы — в первую очередь.
-                for p in "" index.html creds.json channels.json kit.bin docs/00-start.md docs/channel-xrai.md; do
+                film=$(ls media-space/videos/*.enc 2>/dev/null | head -1); film=$(basename "$film" .enc)
+                for p in "" index.html creds.json channels.json videos.json "videos/$film.bin" kit.bin docs/00-start.md docs/channel-xrai.md; do
                   code=$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$base/plans/media/$p")
                   [ "$code" = "401" ] || bad "/plans/media/$p отдал $code вместо 401"
                 done
