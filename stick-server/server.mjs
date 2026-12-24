@@ -24,8 +24,8 @@ function verifyInit(init, token, now = Date.now() / 1e3) {
 		return null;
 	}
 }
-/** Traffic source from a startapp parameter; duel invitations and personal links count as friends. */
-const sourceOf = (start = "") => /^[dr]_[A-Z0-9]{6}$/.test(start) ? "friend" : /^[a-z0-9-]{1,24}$/.test(start) ? start : "app";
+/** Traffic source from a startapp parameter; duel invitations, personal links and challenges count as friends. */
+const sourceOf = (start = "") => /^([dr]_[A-Z0-9]{6}|c_[A-Z0-9]{8})$/.test(start) ? "friend" : /^[a-z0-9-]{1,24}$/.test(start) ? start : "app";
 const cleanName = (s) => String(s).replace(/[\p{C}<>&]/gu, "").trim().slice(0, 24) || "???";
 // src/core/dmath.ts
 /**
@@ -2935,53 +2935,6 @@ var Board = class {
 		};
 	}
 };
-// server/news.ts
-/** A crowd arrives as one message with this many names. */
-const SHOWN = 15;
-/** The game reports the phone type and the username a moment after the first visit. */
-const SETTLE = 4e3;
-const GAP = 1e4;
-const RETRY = 6e4;
-var News = class {
-	busy = false;
-	next = 0;
-	store;
-	send;
-	constructor(store, send) {
-		this.store = store;
-		this.send = send;
-	}
-	/** Called every few seconds. Players leave the queue only after Telegram has accepted the message. */
-	async tick(linked, now = Date.now()) {
-		const { users, admin, news } = this.store.data;
-		if (!linked || !admin || this.busy || now < this.next) return;
-		const ids = news.filter((id) => users[id] && now - users[id].at >= SETTLE);
-		if (!ids.length) return;
-		this.busy = true;
-		try {
-			const fresh = ids.slice(0, SHOWN).map((id) => {
-				const u = users[id];
-				return {
-					id,
-					name: u.name,
-					un: u.un ?? "",
-					src: u.src,
-					plat: u.plat ?? "",
-					lang: u.lang
-				};
-			});
-			const ok = await this.send({
-				fresh,
-				more: ids.length - fresh.length,
-				users: Object.keys(users).length
-			});
-			if (ok) this.store.told(ids);
-			this.next = now + (ok ? GAP : RETRY);
-		} finally {
-			this.busy = false;
-		}
-	}
-};
 // src/net/rank.ts
 /** Ranks of random duels. Shared by the game and the server, so both always agree on the numbers. */
 /** Water grows: from a drop to a tsunami. */
@@ -3074,7 +3027,7 @@ function cupsFor(mine, theirs, win) {
 /** Tiny JSON database: enough for tens of thousands of players, written atomically. */
 /** The owner thinks in Moscow days. */
 const ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const newCode = () => Array.from({ length: 6 }, () => ABC[randomInt(31)]).join("");
+const newCode = (length = 6) => Array.from({ length }, () => ABC[randomInt(31)]).join("");
 /** Lets a player point at another one without learning the Telegram id. */
 const alias = (from, to) => createHash("sha256").update(`${from}>${to}`).digest("hex").slice(0, 12);
 const dayOf = (ms) => Math.floor((ms + 108e5) / 864e5);
@@ -3098,6 +3051,12 @@ var Store = class {
 		podium: {
 			w: 0,
 			top: []
+		},
+		dares: {
+			made: 0,
+			open: 0,
+			play: 0,
+			beat: 0
 		}
 	};
 	constructor(file) {
@@ -3395,6 +3354,11 @@ var Store = class {
 			lost
 		};
 	}
+	/** Counts what happens to challenges, without names. */
+	dare(e) {
+		this.data.dares[e]++;
+		this.dirty = true;
+	}
 	setBell(id, on) {
 		const u = this.data.users[id];
 		if (u) {
@@ -3417,6 +3381,7 @@ var Store = class {
 			fresh: all.filter((u) => u.at > day).length,
 			active: all.filter((u) => u.seen > day).length,
 			duels: this.data.duels,
+			dares: this.data.dares,
 			sources: [...by].sort((a, b) => b[1] - a[1]).slice(0, 30)
 		};
 	}
@@ -3478,6 +3443,171 @@ var Store = class {
 		this.dirty = false;
 		writeFileSync(this.file + ".tmp", JSON.stringify(this.data), { mode: 384 });
 		renameSync(this.file + ".tmp", this.file);
+	}
+};
+// server/dares.ts
+/** Challenges: a finished climb behind a link, one small file each. The file name holds the whole index, so a restart needs nothing else. */
+const LIFE = 5184e6;
+/** The game records for almost a second more while the blob pops: real tapes end that much later than the run. */
+const POP = 1.5 / STEP;
+var Dares = class {
+	dir;
+	store;
+	tapes;
+	all = /* @__PURE__ */ new Map();
+	/** Players whose run is being checked. */
+	busy = /* @__PURE__ */ new Set();
+	constructor(dir, store, tapes) {
+		this.dir = dir;
+		this.store = store;
+		this.tapes = tapes;
+		mkdirSync(dir, {
+			recursive: true,
+			mode: 448
+		});
+		for (const f of readdirSync(dir)) {
+			const m = /^(\d+)-([A-Z0-9]{8})-([a-f0-9]{16})-(\d+)-(\d+)\.txt$/.exec(f);
+			if (m) this.all.set(m[2], {
+				v: +m[1],
+				code: m[2],
+				key: m[3],
+				m: +m[4],
+				at: +m[5]
+			});
+		}
+		this.prune();
+		setInterval(() => this.prune(), 36e5).unref();
+	}
+	file(d) {
+		return join(this.dir, `${d.v}-${d.code}-${d.key}-${d.m}-${d.at}.txt`);
+	}
+	read(d) {
+		return readFile(this.file(d), "utf8").catch(() => null);
+	}
+	remove(d) {
+		this.all.delete(d.code);
+		try {
+			unlinkSync(this.file(d));
+		} catch {}
+	}
+	/** Challenges of one player, the oldest first. */
+	of(key) {
+		return [...this.all.values()].filter((d) => d.key === key).sort((a, b) => a.at - b.at);
+	}
+	find(code, now = Date.now()) {
+		const d = this.all.get(code);
+		return d && now - d.at < LIFE ? d : null;
+	}
+	prune(now = Date.now()) {
+		for (const d of [...this.all.values()]) if (now - d.at >= LIFE) this.remove(d);
+	}
+	forget(key) {
+		for (const d of this.of(key)) this.remove(d);
+	}
+	/** Telegram id of the one who has sent this challenge. */
+	author(code) {
+		return this.store.byKey(this.find(code)?.key ?? "");
+	}
+	/** Puts a finished climb behind a code; the height is what the server sees itself. Otherwise the HTTP status of the refusal. */
+	async create(user, tape, now = Date.now()) {
+		const q = unpack(tape), u = this.store.data.users[user], key = this.store.keyOf(user);
+		if (q?.kind !== "c" || !u) return 400;
+		if (this.busy.has(user)) return 429;
+		this.busy.add(user);
+		try {
+			for (const d of this.of(key)) if (d.v === 1 && this.find(d.code, now) && await this.read(d) === tape && this.all.has(d.code)) return d.code;
+			if (this.tapes.full) return 429;
+			const got = await this.tapes.check(tape);
+			if (!got || got.metres < 1 || got.ticks > q.end + 2 || got.ticks < q.end - POP) return 400;
+			if (this.store.data.users[user] !== u) return 400;
+			for (const d of this.of(key).slice(0, -19)) this.remove(d);
+			let code;
+			do
+				code = newCode(8);
+			while (this.all.has(code));
+			const d = {
+				v: 1,
+				code,
+				key,
+				m: got.metres,
+				at: now
+			}, file = this.file(d);
+			writeFileSync(file + ".tmp", tape, { mode: 384 });
+			renameSync(file + ".tmp", file);
+			this.all.set(code, d);
+			this.store.dare("made");
+			return code;
+		} finally {
+			this.busy.delete(user);
+		}
+	}
+	/** What a link shows, with the author's present name and look; `viewer` is empty for strangers. Otherwise the HTTP status. */
+	async view(code, viewer, now = Date.now()) {
+		const d = this.find(code, now);
+		if (!d) return 404;
+		if (d.v !== 1) return 410;
+		const t = await this.read(d), by = this.all.has(code) ? this.store.byKey(d.key) : "";
+		if (!t || !by) return 404;
+		if (by !== viewer) this.store.dare("open");
+		return {
+			t,
+			m: d.m,
+			name: this.store.data.users[by].name,
+			look: this.store.lookOf(by),
+			me: by === viewer
+		};
+	}
+	/** The author's own attempts say nothing about the link. */
+	mark(code, viewer, e) {
+		const by = this.author(code);
+		if (by && by !== viewer) this.store.dare(e);
+	}
+};
+// server/news.ts
+/** A crowd arrives as one message with this many names. */
+const SHOWN = 15;
+/** The game reports the phone type and the username a moment after the first visit. */
+const SETTLE = 4e3;
+const GAP = 1e4;
+const RETRY = 6e4;
+var News = class {
+	busy = false;
+	next = 0;
+	store;
+	send;
+	constructor(store, send) {
+		this.store = store;
+		this.send = send;
+	}
+	/** Called every few seconds. Players leave the queue only after Telegram has accepted the message. */
+	async tick(linked, now = Date.now()) {
+		const { users, admin, news } = this.store.data;
+		if (!linked || !admin || this.busy || now < this.next) return;
+		const ids = news.filter((id) => users[id] && now - users[id].at >= SETTLE);
+		if (!ids.length) return;
+		this.busy = true;
+		try {
+			const fresh = ids.slice(0, SHOWN).map((id) => {
+				const u = users[id];
+				return {
+					id,
+					name: u.name,
+					un: u.un ?? "",
+					src: u.src,
+					plat: u.plat ?? "",
+					lang: u.lang
+				};
+			});
+			const ok = await this.send({
+				fresh,
+				more: ids.length - fresh.length,
+				users: Object.keys(users).length
+			});
+			if (ok) this.store.told(ids);
+			this.next = now + (ok ? GAP : RETRY);
+		} finally {
+			this.busy = false;
+		}
 	}
 };
 // server/rooms.ts
@@ -3618,8 +3748,9 @@ var Rooms = class {
 		});
 		return c;
 	}
-	/** Who sent this link: a personal one or an invitation to a duel. */
+	/** Who sent this link: a personal one, an invitation to a duel or a challenge. */
 	inviter(start = "") {
+		if (/^c_[A-Z0-9]{8}$/.test(start)) return this.d.author?.(start.slice(2)) ?? "";
 		const m = /^([dr])_([A-Z0-9]{6})$/.exec(start);
 		if (!m) return "";
 		if (m[1] === "r") return this.d.store.byCode(m[2]);
@@ -4318,12 +4449,14 @@ function isAgent(q) {
 const stories = new Stories();
 const tapes = new Tapes(join(dir, "tapes"));
 const board = new Board(store, tapes);
+const dares = new Dares(join(dir, "dares"), store, tapes);
 board.league.settle();
 setInterval(() => board.league.settle(), 6e4);
 const rooms = new Rooms({
 	store,
 	token: env.BOT_TOKEN ?? "",
 	challenge,
+	author: (code) => dares.author(code),
 	note: (kind, to, name) => {
 		const u = store.data.users[to];
 		if (u) ask({
@@ -4438,6 +4571,7 @@ async function handle(q, r) {
 		if (m.op === "forget") {
 			rooms.kick(String(m.id));
 			tapes.forget(store.keyOf(String(m.id)));
+			dares.forget(store.keyOf(String(m.id)));
 			store.forget(String(m.id));
 		}
 		if (m.op === "ack") pending.get(m.n)?.(!!m.ok);
@@ -4461,6 +4595,7 @@ async function handle(q, r) {
 		rooms.kick(id);
 		stories.forget(id);
 		tapes.forget(store.keyOf(id));
+		dares.forget(store.keyOf(id));
 		store.forget(id);
 		return json(r, 200);
 	}
@@ -4498,6 +4633,27 @@ async function handle(q, r) {
 		store.touch(id, cleanName(p.first_name), p.language_code ?? "en", sourceOf(p.start), rooms.inviter(p.start));
 		const n = await board.pass(id, String(m?.t ?? ""));
 		return n === null ? json(r, 400) : json(r, 200, board.passes(n, id));
+	}
+	if ((path === "/dare" || path === "/dare/mark") && env.DARES === "off") return json(r, 503);
+	if (path === "/dare" && !post) {
+		const v = await dares.view(u.searchParams.get("c") ?? "", String(player(q)?.id ?? ""));
+		return typeof v === "number" ? json(r, v) : json(r, 200, v);
+	}
+	if (path === "/dare") {
+		const p = player(q);
+		if (!p) return json(r, 403);
+		const id = String(p.id), m = await body(q, 24e3);
+		store.touch(id, cleanName(p.first_name), p.language_code ?? "en", sourceOf(p.start), rooms.inviter(p.start));
+		const c = await dares.create(id, String(m?.t ?? ""));
+		return typeof c === "number" ? json(r, c) : json(r, 200, { c });
+	}
+	if (path === "/dare/mark" && post) {
+		const p = player(q);
+		if (!p) return json(r, 403);
+		const m = await body(q);
+		if (m?.e !== "play" && m?.e !== "beat") return json(r, 400);
+		dares.mark(String(m.c), String(p.id), m.e);
+		return json(r, 200);
 	}
 	if ((path === "/run" || path === "/score") && post) {
 		const p = player(q);
