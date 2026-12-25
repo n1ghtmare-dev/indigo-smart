@@ -1,6 +1,7 @@
 name: Deploy guard
 
-# Проверка кода панели в main.py бэкенда сайта (backend-guard/install_guard.py).
+# Проверка кода панели в main.py бэкенда сайта (backend-guard/install_guard.py)
+# и хранилище вкладки «Аккаунты» (backend-guard/install_store.py).
 # Если после перезапуска сайт не ответил, возвращается прежний файл.
 
 on:
@@ -61,11 +62,29 @@ jobs:
             cp $BACKEND/main.py.before-guard $BACKEND/main.py
             pm2 restart indigosmart-api >/dev/null; alive && echo 'откат OK'; exit 1"
 
+      # Хранилище открывается только вместе с проверкой, что без кода панели оно закрыто.
+      - name: Install accounts store
+        run: |
+          ssh site "mkdir -p /tmp/media-store"
+          for f in install_store.py media_store.py; do ssh site "cat > /tmp/media-store/$f" < backend-guard/$f; done
+          ssh site "export NVM_DIR=\"\$HOME/.nvm\"; . \"\$NVM_DIR/nvm.sh\"; nvm use 22 >/dev/null
+            u=http://127.0.0.1:8000
+            code() { curl -s -m 4 -o /dev/null -w '%{http_code}' \"\$@\"; }
+            alive() { for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 2; [ \"\$(code \$u/stick/)\" = 200 ] && return 0; done; return 1; }
+            closed() { [ \"\$(code \$u/plans/media/api/accounts)\" = 401 ] && [ \"\$(code -X POST -H 'content-type: application/json' -d '{}' \$u/plans/media/api/accounts)\" = 401 ]; }
+            r=\$(python3 /tmp/media-store/install_store.py $BACKEND) || { echo \"\$r\"; exit 1; }
+            echo \"store: \$r\"; [ \"\$r\" = changed ] || exit 0
+            pm2 restart indigosmart-api >/dev/null
+            alive && closed && { echo 'store OK'; exit 0; }
+            echo 'не поднялось или открыто без кода, откатываю'
+            cp $BACKEND/main.py.before-store $BACKEND/main.py
+            pm2 restart indigosmart-api >/dev/null; alive && echo 'откат OK'; exit 1"
+
       - name: Smoke test
         run: |
           base=https://indigosmart.ru; fail=0
           check() { code=$(curl -s --path-as-is -m 15 -o /dev/null -w '%{http_code}' "$base$2"); [ "$code" = "$1" ] || { echo "FAILED: $2 отдал $code вместо $1"; fail=1; }; }
-          for p in / /plans/media/ /landing/../plans/media/ /landing/%2e%2e/plans/media/creds.json /landing/..%2fplans/media/ /landing/../index.html /landing/..; do check 401 "$p"; done
+          for p in / /plans/media/ /plans/media/api/accounts /plans/media/accounts.json /landing/../plans/media/ /landing/%2e%2e/plans/media/creds.json /landing/..%2fplans/media/ /landing/../index.html /landing/..; do check 401 "$p"; done
           for p in /stick/ /landing/ /cosmo/ /portfolio/ /api/stick/health; do check 200 "$p"; done
           check 404 /zzz-should-not-exist
           [ $fail = 0 ] && echo OK; exit $fail
