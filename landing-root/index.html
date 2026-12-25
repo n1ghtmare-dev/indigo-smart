@@ -306,6 +306,37 @@
     .plan-frame{height:calc(100vh - 13.5rem);min-height:26rem}
   }
 
+  /* Родмап: рисуется самой панелью, данные в /plans/<id>/roadmap.json */
+  .rm{max-width:60rem}
+  .rm__now{margin:0 0 .9rem;font-size:1.05rem;font-weight:600}
+  .rm__meta{margin:.55rem 0 0;color:var(--faint);font-size:.82rem}
+  .rm__bar{height:6px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden}
+  .rm__bar i{display:block;height:100%;border-radius:inherit;background:var(--accent-grad)}
+  .rm__stage{margin-top:2.4rem}
+  .rm__head{display:flex;align-items:baseline;gap:.7rem;flex-wrap:wrap}
+  .rm__head h2{margin:0;font-size:1.25rem;font-weight:800;letter-spacing:-.01em}
+  .rm__head span{margin-left:auto;color:var(--dim);font-size:.85rem;font-variant-numeric:tabular-nums}
+  .rm__note{margin:.15rem 0 .8rem;color:var(--dim);font-size:.9rem}
+  .rm__list{list-style:none;margin:0;padding:0;border-top:1px solid var(--glass-border)}
+  .rm__item{display:grid;grid-template-columns:7.2rem 1fr auto;gap:.2rem 1rem;padding:.8rem 0;border-bottom:1px solid rgba(255,255,255,.08)}
+  .rm__status{font-size:.8rem;font-weight:700;color:var(--faint);padding-top:.12rem}
+  .rm__status[data-s=now]{color:#ffd479}
+  .rm__status[data-s=check]{color:#7fd6ff}
+  .rm__status[data-s=done]{color:#7fe3a8}
+  .rm__title{font-weight:700}
+  .rm__text{margin:.1rem 0 0;color:var(--dim);font-size:.87rem;line-height:1.5}
+  .rm__score{color:var(--dim);font-size:.85rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .rm__score b{color:var(--fg);font-size:1rem}
+  .rm__log{margin:.8rem 0 0;padding:0;list-style:none;color:var(--dim);font-size:.88rem}
+  .rm__log li{padding:.3rem 0}
+  .rm__log time{color:var(--faint);margin-right:.7rem;font-variant-numeric:tabular-nums}
+  @media (max-width:560px){
+    .rm__item{grid-template-columns:1fr auto}
+    .rm__status{grid-column:1}
+    .rm__score{grid-column:2;grid-row:1}
+    .rm__body{grid-column:1/-1}
+  }
+
   /* Placeholder views */
   .empty-state{
     padding:clamp(2.2rem,6vw,3.4rem) clamp(1.4rem,4vw,2.4rem);
@@ -421,7 +452,7 @@
         <a class="tile glass" href="#/plans">
           <span class="tile__glyph">◷</span>
           <span class="tile__name">Планы</span>
-          <span class="tile__status">2 карты продвижения</span>
+          <span class="tile__status">2 карты и родмап</span>
         </a>
         <a class="tile glass" href="#/media">
           <span class="tile__glyph">▶</span>
@@ -463,6 +494,7 @@
       <div class="glass recent">
         <h2>Недавнее</h2>
         <ul>
+          <li>Планы — родмап CosmoGraph 3D</li>
           <li>Медиа — каналы, стиль и знания для агентов</li>
           <li>Обучение — подключён трекер Road to Senior</li>
           <li>Проекты — CosmoGraph 3D выкачен в прод</li>
@@ -487,6 +519,7 @@
           <a class="plan-open" id="planOpen" href="#" target="_blank" rel="noopener">Открыть отдельно ↗</a>
         </div>
         <iframe class="plan-frame" id="planFrame" title="Интерактивная карта плана"></iframe>
+        <div class="rm" id="planRoadmap" aria-live="polite" hidden></div>
       </div>
     </section>
 
@@ -596,6 +629,15 @@
   document.getElementById("resumeGrid").innerHTML = RESUME.map(siteCard).join("");
 
   const PLANS = [
+    {
+      id: "cosmograph-roadmap",
+      title: "CosmoGraph 3D — родмап",
+      category: "Родмап",
+      roadmap: "/plans/cosmograph-roadmap/roadmap.json",
+      label: "ход работ по версиям",
+      thumb: "/thumbs/cosmograph.webp",
+      note: "Что уже сделано в плагине, что в работе и что дальше: 53 идеи с оценками, от версии 0.3.2 до 0.5.0."
+    },
     {
       id: "cubanoid",
       title: "Cubanoid — план продвижения",
@@ -712,6 +754,85 @@
     };
   }
 
+  const planRoadmap = document.getElementById("planRoadmap");
+  const RM_STATUS = { done:"Готово", check:"На проверке", now:"В работе", plan:"В плане", skip:"Отложено" };
+  const RM_SIZE = { S:"быстро", M:"средне", L:"долго" };
+  let roadmapTimer = 0;
+  let roadmapText = "";
+
+  async function loadRoadmap(url){
+    try {
+      const response = await fetch(url, { cache:"no-store" });
+      if (!response.ok) throw new Error(String(response.status));
+      const text = await response.text();
+      if (text === roadmapText) return;
+      const data = JSON.parse(text);
+      renderRoadmap(data);
+      roadmapText = text;
+    } catch (error) {
+      // Временный сбой не стирает уже показанный список.
+      if (!roadmapText) planRoadmap.textContent = "Не получилось загрузить родмап. Обновите страницу.";
+    }
+  }
+
+  function renderRoadmap(data){
+    const el = (tag, cls, text) => {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    const all = data.stages.flatMap(s => s.items).filter(i => i.status !== "skip");
+    const done = all.filter(i => i.status === "done").length;
+    const bar = el("div", "rm__bar");
+    const fill = el("i");
+    fill.style.width = (done / all.length * 100) + "%";
+    bar.append(fill);
+    const updated = new Date(data.updated).toLocaleString("ru", { day:"numeric", month:"long", hour:"2-digit", minute:"2-digit" });
+    const parts = [
+      el("p", "rm__now", data.now),
+      bar,
+      el("p", "rm__meta", "Готово " + done + " из " + all.length + " · обновлено " + updated)
+    ];
+    data.stages.forEach(stage => {
+      const section = el("section", "rm__stage");
+      const head = el("div", "rm__head");
+      head.append(el("h2", "", stage.name + " · " + stage.title));
+      if (stage.items.some(i => i.status !== "skip"))
+        head.append(el("span", "", stage.items.filter(i => i.status === "done").length + " из " + stage.items.length));
+      const list = el("ul", "rm__list");
+      stage.items.forEach(item => {
+        const row = el("li", "rm__item");
+        const status = el("span", "rm__status", RM_STATUS[item.status] || item.status);
+        status.dataset.s = item.status;
+        const body = el("div", "rm__body");
+        body.append(el("div", "rm__title", item.title), el("p", "rm__text", item.note));
+        const score = el("span", "rm__score");
+        score.title = "Оценка пользы и объём работы";
+        score.append(el("b", "", item.score), "/10 · " + RM_SIZE[item.size]);
+        row.append(status, body, score);
+        list.append(row);
+      });
+      section.append(head, el("p", "rm__note", stage.note), list);
+      parts.push(section);
+    });
+    const log = el("section", "rm__stage");
+    const logHead = el("div", "rm__head");
+    logHead.append(el("h2", "", "Что изменилось"));
+    const logList = el("ul", "rm__log");
+    data.log.forEach(entry => {
+      const li = el("li");
+      const time = el("time", "", new Date(entry.date).toLocaleDateString("ru", { day:"numeric", month:"long" }));
+      time.dateTime = entry.date;
+      li.append(time, entry.text);
+      logList.append(li);
+    });
+    log.append(logHead, logList);
+    // Журнал сразу под прогрессом: ради него страницу и открывают.
+    parts.splice(3, 0, log);
+    planRoadmap.replaceChildren(...parts);
+  }
+
   function embedSrc(path){
     return path + (path.includes("?") ? "&" : "?") + "embed=1";
   }
@@ -723,9 +844,19 @@
     plansGrid.hidden = Boolean(plan);
     plansSub.hidden = Boolean(plan);
 
-    if (!plan) {
+    planRoadmap.hidden = !(plan && plan.roadmap);
+    planFrame.hidden = planOpen.hidden = Boolean(plan && plan.roadmap);
+    clearInterval(roadmapTimer);
+
+    if (!plan || plan.roadmap) {
       // Пустой src останавливает отрисовку карты, пока план закрыт.
       if (planFrame.getAttribute("src")) planFrame.removeAttribute("src");
+      if (plan) {
+        planName.textContent = plan.title;
+        loadRoadmap(plan.roadmap);
+        // Открытая страница сама подтягивает новые статусы.
+        roadmapTimer = setInterval(() => { if (!document.hidden) loadRoadmap(plan.roadmap); }, 60000);
+      }
       return;
     }
 
