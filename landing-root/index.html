@@ -732,7 +732,7 @@
     renderPlanStage(route === "plans" ? planId : null);
     // Раздел грузится при первом открытии вкладки.
     const mediaFrame = document.getElementById("mediaFrame");
-    if (route === "media" && !mediaFrame.getAttribute("src")) mediaFrame.setAttribute("src", "/plans/media/");
+    if (route === "media" && !mediaFrame.getAttribute("src")) mediaFrame.setAttribute("src", "/plans/media/?v=" + Date.now());
   }
 
   window.addEventListener("hashchange", renderRoute);

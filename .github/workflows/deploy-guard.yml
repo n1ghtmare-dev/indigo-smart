@@ -82,6 +82,8 @@ jobs:
 
       - name: Smoke test
         run: |
+          # Отпечаток страницы на сервере: сверить с локальной сборкой, если кажется, что выложено старое.
+          ssh site "sha256sum /var/www/indigosmart/data/www/indigosmart.ru/plans/media/index.html" | cut -c1-16
           base=https://indigosmart.ru; fail=0
           check() { code=$(curl -s --path-as-is -m 15 -o /dev/null -w '%{http_code}' "$base$2"); [ "$code" = "$1" ] || { echo "FAILED: $2 отдал $code вместо $1"; fail=1; }; }
           for p in / /plans/media/ /plans/media/api/accounts /plans/media/accounts.json /landing/../plans/media/ /landing/%2e%2e/plans/media/creds.json /landing/..%2fplans/media/ /landing/../index.html /landing/..; do check 401 "$p"; done

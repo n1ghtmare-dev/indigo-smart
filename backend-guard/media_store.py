@@ -16,6 +16,27 @@ NO_STORE = {"Cache-Control": "no-store"}
 router = APIRouter()
 
 
+class FreshPages:
+    """Страницы панели и /plans/ браузер каждый раз сверяет с сервером, иначе он часами показывает старые."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if scope["type"] != "http" or not (path == "/" or path.startswith("/plans/")):
+            return await self.app(scope, receive, send)
+
+        async def fresh(message):
+            if message["type"] == "http.response.start":
+                head = {k.lower(): v for k, v in message["headers"]}
+                if head.get(b"content-type", b"").startswith(b"text/html") and b"cache-control" not in head:
+                    message = {**message, "headers": [*message["headers"], (b"cache-control", b"no-cache")]}
+            await send(message)
+
+        await self.app(scope, receive, fresh)
+
+
 def answer(status: int, data=None):
     body = b"" if data is None else json.dumps(data, ensure_ascii=False).encode("utf-8")
     return Response(body, status_code=status, media_type="application/json", headers=NO_STORE)
