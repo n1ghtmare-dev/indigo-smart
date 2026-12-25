@@ -2661,9 +2661,9 @@ const shoot = (s, q) => {
 const ABC$1 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 /** Longest run worth keeping: 40 minutes. */
 const MAX_END = 2400 / STEP;
-/** Returns null for anything that is not a tape of this version. */
-function unpack(s) {
-	if (typeof s !== "string" || s.length > 2e4) return null;
+/** Returns null for anything that is not a tape of this version. `own`: a run kept on this phone may be of any length. */
+function unpack(s, own = false) {
+	if (typeof s !== "string" || !own && s.length > 2e4) return null;
 	const m = /^(\d+)\.([clf])\.([0-9a-z]{1,6})\.([0-9a-z]{1,7})\.([0-9a-z]{1,5})\.([\w-]*)$/.exec(s);
 	if (!m || +m[1] !== 1) return null;
 	const q = {
@@ -2674,7 +2674,7 @@ function unpack(s) {
 		end: parseInt(m[5], 36),
 		shots: []
 	}, b = [];
-	if (q.end > MAX_END || q.kind === "l" && q.n >= LEVELS.length) return null;
+	if (!own && q.end > MAX_END || q.kind === "l" && q.n >= LEVELS.length) return null;
 	for (let i = 0; i < m[6].length; i += 4) {
 		let v = 0;
 		const n = Math.min(4, m[6].length - i);
@@ -2824,16 +2824,22 @@ var Board = class {
 		this.league = new League(store);
 	}
 	/** Opens a run; `day` is 0 for a free climb. Players live in different time zones, so neighbours of the UTC day are fine. */
-	open(user, day, now = Date.now()) {
+	open(user, day, now = Date.now(), base = 0) {
 		if (day && !(Math.abs(day - utcDay(now)) <= 1)) return "";
 		for (const [k, r] of this.runs) if (now - r.at > RUN_TTL || r.user === user) this.runs.delete(k);
 		const id = randomBytes(12).toString("hex");
 		this.runs.set(id, {
 			user,
 			at: now,
-			day
+			day,
+			base
 		});
 		return id;
+	}
+	/** Goes on with an interrupted run. The clock starts anew, so the height it already has is taken from its tape and not on trust. */
+	async reopen(user, day, tape, now = () => Date.now()) {
+		const q = unpack(tape), got = q?.kind === "c" && q.n === day ? await this.tapes?.check(tape) : null;
+		return this.open(user, day, now(), got?.metres ?? 0);
 	}
 	/** Closes a run once. Returns false for unknown, foreign or impossible results. `done` resolves when the tape of a record is in place. */
 	done = Promise.resolve();
@@ -2841,7 +2847,7 @@ var Board = class {
 		const r = this.runs.get(run);
 		if (!r || r.user !== user) return false;
 		this.runs.delete(run);
-		if (now - r.at > RUN_TTL || !Number.isInteger(metres) || metres < 1 || metres > (now - r.at) / 1e3 * MAX_SPEED + HEAD_START) return false;
+		if (now - r.at > RUN_TTL || !Number.isInteger(metres) || metres < 1 || metres > (now - r.at) / 1e3 * MAX_SPEED + HEAD_START + r.base) return false;
 		const fell = this.store.score(user, metres, r.day, now), slots = [...fell.best ? ["c"] : [], ...fell.day ? ["d" + r.day] : []];
 		if (this.tapes) {
 			for (const s of slots) this.tapes.drop(this.store.keyOf(user), s);
@@ -4683,7 +4689,7 @@ async function handle(q, r) {
 		const id = String(p.id), m = await body(q, 24e3), day = Math.floor(Number(m?.day) || 0);
 		store.touch(id, cleanName(p.first_name), p.language_code ?? "en", sourceOf(p.start), rooms.inviter(p.start));
 		if (path === "/run") {
-			const run = board.open(id, day);
+			const run = typeof m?.t === "string" ? await board.reopen(id, day, m.t) : board.open(id, day);
 			return run ? json(r, 200, { id: run }) : json(r, 400);
 		}
 		if (!board.submit(id, String(m?.id), Number(m?.m), Date.now(), typeof m?.t === "string" ? m.t : "")) return json(r, 400);
