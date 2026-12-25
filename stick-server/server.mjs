@@ -1461,6 +1461,9 @@ const TWISTS = [
 		en: "a shield to start with"
 	}
 ];
+/** The daily route changes its rules overnight, never in the middle of a day: everybody climbs the same tower. */
+const SINCE = 20813;
+const rulesOf = (day) => day && day < SINCE ? 1 : 2;
 const steps = (p, rise, f) => {
 	for (let k = 0; p.y > p.top + 110; k++) {
 		f(p.side * p.n(110, 270), p.y, p.side, k);
@@ -1751,10 +1754,55 @@ const GOLD = {
 	}
 };
 const START = ZONES[0];
-/** Order of zones: every kind once in random order, then all of them again in another one. */
-function kind(k, seed) {
+const golden = (k, seed) => k > 2 && hash2(k, seed, 5) % 6 === 0 && hash2(k - 1, seed, 5) % 6 !== 0;
+/** Looks a zone may wear, by its place in ZONES: ice stays ice and mushrooms grow in the jungle, but ledges are at home anywhere. */
+const WEAR = [
+	[0, 1],
+	[1],
+	[2],
+	[3],
+	[4],
+	[3, 0],
+	[2, 4],
+	[0, 4],
+	[
+		0,
+		1,
+		2
+	],
+	[1, 0],
+	[4, 3]
+];
+const line = {
+	seed: -1,
+	ids: [],
+	zones: []
+};
+/** All five looks in the first five zones, later never one of the last three; of the zones that fit comes one not seen the longest. */
+function ordered(k, seed) {
+	if (line.seed !== seed) {
+		line.seed = seed;
+		line.ids = [0];
+		line.zones = [START];
+	}
+	const { ids, zones } = line;
+	while (zones.length <= k) {
+		const i = zones.length, last = zones.slice(i < 5 ? 0 : -3).map((z) => z.biome), free = WEAR.map((w) => w.filter((b) => !last.includes(b)));
+		const age = ZONES.map((_, q) => free[q].length ? ids.lastIndexOf(q) : i), old = Math.min(...age), pick = ZONES.map((_, q) => q).filter((q) => age[q] === old);
+		const id = pick[hash2(i, seed, 9) % pick.length], biome = free[id][hash2(i, seed, 13) % free[id].length], gold = golden(i, seed);
+		ids.push(gold ? -1 : id);
+		zones.push({
+			...gold ? GOLD : ZONES[id],
+			biome
+		});
+	}
+	return zones[k];
+}
+/** Order of zones. Before rule 2: every kind once in random order, then all of them again in another one. */
+function kind(k, seed, rules) {
 	if (k <= 0) return START;
-	if (k > 2 && hash2(k, seed, 5) % 6 === 0 && hash2(k - 1, seed, 5) % 6 !== 0) return GOLD;
+	if (rules > 1) return ordered(k, seed);
+	if (golden(k, seed)) return GOLD;
 	const n = ZONES.length, round = (q) => {
 		const r = rng(hash2(q, seed, 9)), a = ZONES.map((_, i) => i);
 		for (let i = n - 1; i > 0; i--) {
@@ -1767,8 +1815,14 @@ function kind(k, seed) {
 	if (a[0] === was) [a[0], a[1]] = [a[1], a[0]];
 	return ZONES[a[(k - 1) % n]];
 }
-const zoneAt = (metres, seed) => kind(Math.floor(metres / ZONE), seed);
-const isGold = (metres, seed) => zoneAt(metres, seed) === GOLD;
+const zoneAt = (metres, seed, rules = 2) => kind(Math.floor(metres / ZONE), seed, rules);
+const isGold = (metres, seed, rules = 2) => zoneAt(metres, seed, rules).ru === GOLD.ru;
+/** Two powers of a resting place. One place in six has a shield, and at least two without it lie between. */
+function offer(k, seed, r) {
+	const n = POWERS.length - 1, a = Math.floor(r() * n), b = (a + 1 + Math.floor(r() * (n - 1))) % n, at = k - 1;
+	if (at % 6 !== hash2(Math.floor(at / 6), seed, 21) % 4) return [a + 1, b + 1];
+	return r() < .5 ? [0, a + 1] : [a + 1, 0];
+}
 /** Danger breathes instead of only growing: after a hard zone comes an easier one. */
 function hardness(chunk) {
 	const k = chunk >> 1;
@@ -1778,8 +1832,8 @@ function hardness(chunk) {
 		.14
 	][k % 3] + (chunk & 1) * .08, 0, 1);
 }
-function towerChunk(i, seed) {
-	const z = kind(i >> 1, seed), p = new Plot(i, z.biome, hash2(i, seed, 77)), b = p.b;
+function towerChunk(i, seed, rules = 2) {
+	const z = kind(i >> 1, seed, rules), p = new Plot(i, z.biome, hash2(i, seed, 77)), b = p.b;
 	if (i === 0) {
 		b.isle(0, 110, 520, 220);
 		b.label(0, -330, "Выше!", "Climb!", 96);
@@ -1787,7 +1841,13 @@ function towerChunk(i, seed) {
 	} else if (!(i & 1)) {
 		const y = p.low - 110, o = p.fit(y, (v) => b.isle(0, v, 330, 100), 1);
 		if (o) b.rest = o;
-		const a = Math.floor(p.r() * POWERS.length), c = (a + 1 + Math.floor(p.r() * (POWERS.length - 1))) % POWERS.length;
+		const n = POWERS.length;
+		let a, c;
+		if (rules > 1) [a, c] = offer(i >> 1, seed, p.r);
+		else {
+			a = Math.floor(p.r() * n);
+			c = (a + 1 + Math.floor(p.r() * (n - 1))) % n;
+		}
 		b.power(-125, y - 180, a);
 		b.power(125, y - 180, c);
 		b.label(0, y - 300, z.ru, z.en, 66);
@@ -1893,26 +1953,26 @@ var Climb = class {
 	seed;
 	/** Twist of the daily route, -1 for a free climb. */
 	twist;
-	/** Every choice of two powers is a real one. Runs recorded before that rule are played back without it. */
-	fair;
+	/** Rules of the tower, see RULES: a recorded run is played back under its own. */
+	rules;
 	metres = 0;
 	zone = 0;
 	tick = 0;
 	until = {};
 	rocket;
 	/** `day` is 0 for a free climb. */
-	constructor(day, seed, onMake = () => {}, onDrop = () => {}, fair = true) {
+	constructor(day, seed, onMake = () => {}, onDrop = () => {}, rules = rulesOf(day)) {
 		const s = this.sim;
 		this.day = day;
 		this.seed = seed;
-		this.fair = fair;
+		this.rules = rules;
 		this.twist = day ? day % TWISTS.length : -1;
 		s.air = 1;
 		if (this.twist === 0) s.gravity = 1080;
 		if (this.twist === 3) s.shield = 1;
 		this.rocket = this.twist === 2;
 		this.stream = new Streamer(s, (k) => {
-			const c = towerChunk(+k, seed);
+			const c = towerChunk(+k, seed, rules);
 			onMake(c);
 			return c;
 		});
@@ -1959,7 +2019,7 @@ var Climb = class {
 			c,
 			c + 1
 		].filter((i) => i >= 0).map(String));
-		if (this.fair && (s.shield > 1 || this.twist === 1)) this.swap();
+		if (this.rules > 0 && (s.shield > 1 || this.twist === 1)) this.swap();
 		if (z > this.zone) {
 			this.zone = z;
 			this.tell("zone");
@@ -1971,7 +2031,7 @@ var Climb = class {
 		}
 		if (s.launches > 0 && s.boost <= 0) {
 			const was = lava.frozen;
-			if (lava.step(.008333333333333333, s.y, this.metres, isGold(this.metres, this.seed))) this.tell("erupt");
+			if (lava.step(.008333333333333333, s.y, this.metres, isGold(this.metres, this.seed, this.rules))) this.tell("erupt");
 			if (was > 0 && lava.frozen <= 0) this.tell("thaw");
 		}
 		if (s.boost <= 0 && s.y > lava.y - 12) {
@@ -2013,13 +2073,13 @@ var Climb = class {
 		const { id } = POWERS[k];
 		return id === "shield" ? this.sim.shield > 1 : id === "double" && this.twist === 1;
 	}
-	/** Puts another power in the place of an idle one, never the same as its neighbour. */
+	/** Puts another power in the place of an idle one, never the same as its neighbour. Since rule 2 never a shield: those are counted. */
 	swap() {
 		const { picks } = this.sim, n = POWERS.length;
 		for (const p of picks) if (p.kind === "power" && !p.off && this.idle(p.power)) {
 			const pair = picks.find((q) => q !== p && q.kind === "power" && q.y === p.y)?.power;
 			let k = (p.power + 1 + Math.round(-p.y) % (n - 1)) % n;
-			while (k === pair || this.idle(k)) k = (k + 1) % n;
+			while (k === pair || this.idle(k) || this.rules > 1 && POWERS[k].id === "shield") k = (k + 1) % n;
 			p.power = k;
 		}
 	}
@@ -2659,16 +2719,20 @@ const shoot = (s, q) => {
 	return s.launch(v.x, v.y, v.p);
 };
 const ABC$1 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+/** Letter of a climb under each of the rules. */
+const KINDS = "cfg";
 /** Longest run worth keeping: 40 minutes. */
 const MAX_END = 2400 / STEP;
 /** Returns null for anything that is not a tape of this version. `own`: a run kept on this phone may be of any length. */
 function unpack(s, own = false) {
 	if (typeof s !== "string" || !own && s.length > 2e4) return null;
-	const m = /^(\d+)\.([clf])\.([0-9a-z]{1,6})\.([0-9a-z]{1,7})\.([0-9a-z]{1,5})\.([\w-]*)$/.exec(s);
+	const m = /^(\d+)\.([clfg])\.([0-9a-z]{1,6})\.([0-9a-z]{1,7})\.([0-9a-z]{1,5})\.([\w-]*)$/.exec(s);
 	if (!m || +m[1] !== 1) return null;
 	const q = {
-		...m[2] === "f" ? { fair: true } : {},
-		kind: m[2] === "l" ? "l" : "c",
+		...m[2] === "l" ? { kind: "l" } : {
+			kind: "c",
+			rules: KINDS.indexOf(m[2])
+		},
 		n: parseInt(m[3], 36),
 		seed: parseInt(m[4], 36),
 		end: parseInt(m[5], 36),
@@ -2698,7 +2762,7 @@ function unpack(s, own = false) {
 	return q;
 }
 /** The tower of a tape under the rules it was climbed by. */
-const climbOf = (q) => new Climb(q.n, q.seed, void 0, void 0, !!q.fair);
+const climbOf = (q) => new Climb(q.n, q.seed, void 0, void 0, q.rules ?? 0);
 /** A level at the moment the player takes over. */
 function openLevel(i) {
 	const b = buildLevel(i), s = b.sim;
