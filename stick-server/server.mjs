@@ -3403,11 +3403,21 @@ var Store = class {
 		this.dirty = true;
 		if (!yes || !this.data.users[from]) return "";
 		this.befriend(id, from);
+		const at = Date.now();
+		this.data.notices.push({
+			from: id,
+			to: from,
+			accepted: true,
+			at,
+			next: at,
+			tries: 0
+		});
 		return from;
 	}
 	unfriend(a, b) {
 		delete this.data.users[a]?.friends[b];
 		delete this.data.users[b]?.friends[a];
+		this.data.notices = this.data.notices.filter((n) => !n.accepted || !(n.to === a && n.from === b || n.to === b && n.from === a));
 		this.dirty = true;
 	}
 	/** Erases a player everywhere, other people's friend lists included. */
@@ -3723,17 +3733,16 @@ var FriendNotices = class {
 		this.store = store;
 		this.send = send;
 	}
-	async tick(linked, now = Date.now()) {
+	async tick(linked, now = Date.now(), accepts = linked) {
 		const data = this.store.data, { users, notices } = data;
 		if (!notices.length) return;
-		data.notices = notices.filter((n) => users[n.to]?.asks?.[n.from] === n.at && now - n.at < 864e5);
+		data.notices = notices.filter((n) => users[n.from] && now - n.at < 864e5 && (n.accepted ? users[n.to]?.friends[n.from] : users[n.to]?.asks?.[n.from] === n.at));
 		if (notices.length !== data.notices.length) this.store.touched();
-		if (!linked) return;
-		const n = data.notices.find((q) => q.next <= now && !this.sending.has(q.to));
+		const n = data.notices.find((q) => (q.accepted ? accepts : linked) && q.next <= now && !this.sending.has(q.to));
 		if (!n) return;
 		this.sending.add(n.to);
 		try {
-			if (await this.send(n.to, users[n.from].name, users[n.to].lang === "ru") || ++n.tries >= 3) data.notices = data.notices.filter((q) => q !== n);
+			if (await this.send(n.to, users[n.from].name, users[n.to].lang === "ru", n.accepted ? "accepted" : "pal") || ++n.tries >= 3) data.notices = data.notices.filter((q) => q !== n);
 			else n.next = now + (n.tries === 1 ? 12e4 : 6e5);
 			this.store.touched();
 		} finally {
@@ -4305,7 +4314,7 @@ var Rooms = class {
 		const { store } = this.d, to = key ? store.byKey(key) : c.last ?? "", users = store.data.users;
 		if (!c.tg || !to || to === c.id || isGuest(to) || !users[to] || users[c.id]?.friends[to]) return;
 		if (users[c.id]?.asks?.[to]) {
-			store.befriend(c.id, to);
+			store.answer(c.id, store.keyOf(to), true);
 			this.united(c.id, to);
 			return;
 		}
@@ -4548,6 +4557,7 @@ mkdirSync(dir, {
 });
 const store = new Store(join(dir, "db.json"));
 let agent = null;
+let supportsAcceptance = false;
 let seq = 0;
 const pending = /* @__PURE__ */ new Map();
 /** Asks the bot to send something and resolves to whether Telegram has accepted it. */
@@ -4576,13 +4586,13 @@ const challenge = (to, from, code, waiting = false) => ask({
 }, 9e3);
 const news = new News(store, (m) => ask({ news: m }, 12e4));
 setInterval(() => void news.tick(!!agent), 3e3);
-const notices = new FriendNotices(store, (to, from, ru) => ask({
-	note: "pal",
+const notices = new FriendNotices(store, (to, from, ru, note) => ask({
+	note,
 	to,
 	from,
 	ru
 }, 12e4));
-setInterval(() => void notices.tick(!!agent), 1e3);
+setInterval(() => void notices.tick(!!agent, Date.now(), !!agent && supportsAcceptance), 1e3);
 function isAgent(q) {
 	const a = Buffer.from(q.headers.authorization ?? ""), b = Buffer.from("Bearer " + agentKey);
 	return !!agentKey && a.length === b.length && timingSafeEqual(a, b);
@@ -4695,6 +4705,7 @@ async function handle(q, r) {
 	if (path === "/health") return json(r, 200, {
 		ok: true,
 		bot: !!agent,
+		friendAccepted: !!agent && supportsAcceptance,
 		...rooms.size
 	});
 	if (path === "/agent") {
@@ -4702,6 +4713,7 @@ async function handle(q, r) {
 		if (!post) {
 			agent?.end();
 			agent = r;
+			supportsAcceptance = u.searchParams.get("accepted") === "1";
 			return stream(r, () => {
 				if (agent === r) agent = null;
 			});
@@ -4756,9 +4768,10 @@ async function handle(q, r) {
 		return json(r, 200, board.view(kind, Number(u.searchParams.get("day")) || 0, String(player(q)?.id ?? ""), u.searchParams.has("f")));
 	}
 	if (path === "/profile" && !post) {
-		const id = store.byKey(u.searchParams.get("k") ?? "");
-		return id ? json(r, 200, {
-			...store.profile(id, String(player(q)?.id ?? ""), rooms.isOnline(id)),
+		const viewer = String(player(q)?.id ?? ""), key = u.searchParams.get("k") ?? "";
+		const id = key === "me" ? viewer : store.byKey(key);
+		return id && store.data.users[id] ? json(r, 200, {
+			...store.profile(id, viewer, rooms.isOnline(id)),
 			...tapes.has(store.keyOf(id), "c") ? { tp: true } : {}
 		}) : json(r, 404);
 	}
