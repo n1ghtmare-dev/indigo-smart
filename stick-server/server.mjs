@@ -1398,7 +1398,7 @@ var Plot = class {
 /** Zones are two chunks high. */
 const ZONE = 2 * CLIMB_CHUNK / 30;
 /** `span`: metres the power lasts, 0 for one that is used at once or kept until needed. */
-const POWERS = [
+const POWERS$1 = [
 	{
 		id: "shield",
 		ru: "Щит: спасёт один раз",
@@ -1819,7 +1819,7 @@ const zoneAt = (metres, seed, rules = 2) => kind(Math.floor(metres / ZONE), seed
 const isGold = (metres, seed, rules = 2) => zoneAt(metres, seed, rules).ru === GOLD.ru;
 /** Two powers of a resting place. One place in six has a shield, and at least two without it lie between. */
 function offer(k, seed, r) {
-	const n = POWERS.length - 1, a = Math.floor(r() * n), b = (a + 1 + Math.floor(r() * (n - 1))) % n, at = k - 1;
+	const n = POWERS$1.length - 1, a = Math.floor(r() * n), b = (a + 1 + Math.floor(r() * (n - 1))) % n, at = k - 1;
 	if (at % 6 !== hash2(Math.floor(at / 6), seed, 21) % 4) return [a + 1, b + 1];
 	return r() < .5 ? [0, a + 1] : [a + 1, 0];
 }
@@ -1841,7 +1841,7 @@ function towerChunk(i, seed, rules = 2) {
 	} else if (!(i & 1)) {
 		const y = p.low - 110, o = p.fit(y, (v) => b.isle(0, v, 330, 100), 1);
 		if (o) b.rest = o;
-		const n = POWERS.length;
+		const n = POWERS$1.length;
 		let a, c;
 		if (rules > 1) [a, c] = offer(i >> 1, seed, p.r);
 		else {
@@ -1901,6 +1901,56 @@ var Lava = class {
 	}
 };
 // src/game/worldgen.ts
+const climbBiome = (chunk) => Math.floor(chunk / 2.5) % 5;
+/** Tower of the duels: a mix of everything that both phones can rewind. */
+function climbChunk(i, seed) {
+	const s = hash2(i, seed, 77), p = new Plot(i, climbBiome(i), s), { b, r } = p;
+	const hard = clamp(i / 14, 0, 1), bio = b.biome, mat = bio === 2 ? 1 : 0;
+	if (i === 0) {
+		b.isle(0, 110, 520, 220);
+		b.label(0, -330, "Выше!", "Climb!", 96);
+		p.y = -240;
+	}
+	while (p.y > p.top + 100) {
+		const side = p.side, x = side * (90 + r() * 230), k = r(), safe = 1 - hard, y = p.y;
+		if (k < .34 + safe * .2) {
+			const h = 90 + r() * 130, spiky = r() < (i ? .2 + hard * .5 : 0);
+			const o = p.fit(y, (v) => b.isle(x, v, 190 + r() * 130, h, {
+				mat: bio === 2 && r() < .5 ? 1 : 0,
+				patch: spiky ? [[
+					side > 0 ? "r" : "l",
+					0,
+					1,
+					3
+				], [
+					"b",
+					.1,
+					.9,
+					3
+				]] : []
+			}));
+			if (o && r() < hard * .45) b.crawler(o, 70 + hard * 60, r());
+			if (o && bio === 1 && r() < .4) p.grow(b.mush(o.x, o.y - h / 2 + 8, -side * 8));
+		} else if (k < .62) p.fit(y, (v) => b.crumble(x, v, 180));
+		else if (k < .72) p.fit(y, (v) => b.wall(x, v, 80, 270, { mat }));
+		else if (k < .82) p.fit(y, (v) => b.isle(x, v, 180, 76, { move: {
+			dx: -side * (160 + r() * 160),
+			T: 3.6 - hard
+		} }));
+		else if (k < .9) p.fit(y, (v) => bio === 3 ? b.gear(x, v, 110, 7, side * .8) : b.wall(x, v, 250, 62, { spin: side * (.7 + hard * .5) }));
+		else p.fit(y, (v) => b.barrel(x, v, 0));
+		if (r() < .5) p.gem(-x * .45, y - 120, -x * .65, y - 180);
+		if (r() < .16) p.orb(-x * .7, y - 60);
+		if (r() < hard * .32) p.saw(-x * .9, y - 40, 42, {
+			dy: -140,
+			T: 2.6
+		});
+		if (bio === 3 && r() < hard * .4) p.laser(y - 150, 2.4, .4, 420);
+		p.y -= 205 + r() * 95 + hard * 40;
+		if (r() < .82) p.flip();
+	}
+	return p.done();
+}
 /** Streams chunks in and out of one live simulation. */
 var Streamer = class {
 	live = /* @__PURE__ */ new Map();
@@ -2009,7 +2059,7 @@ var Climb = class {
 		for (let i = 0, n = s.events.length; i < n; i++) {
 			const e = s.events[i];
 			if (e.type === "gem" && this.double) s.gems++;
-			else if (e.type === "power") this.take(POWERS[e.id ?? 0].id);
+			else if (e.type === "power") this.take(POWERS$1[e.id ?? 0].id);
 		}
 		if (s.dead) return;
 		this.metres = Math.max(this.metres, Math.floor((-20 - s.y) / 30));
@@ -2070,16 +2120,16 @@ var Climb = class {
 	}
 	/** Taking it would change nothing: no room for a third shield, and drops are doubled the whole day already. */
 	idle(k) {
-		const { id } = POWERS[k];
+		const { id } = POWERS$1[k];
 		return id === "shield" ? this.sim.shield > 1 : id === "double" && this.twist === 1;
 	}
 	/** Puts another power in the place of an idle one, never the same as its neighbour. Since rule 2 never a shield: those are counted. */
 	swap() {
-		const { picks } = this.sim, n = POWERS.length;
+		const { picks } = this.sim, n = POWERS$1.length;
 		for (const p of picks) if (p.kind === "power" && !p.off && this.idle(p.power)) {
 			const pair = picks.find((q) => q !== p && q.kind === "power" && q.y === p.y)?.power;
 			let k = (p.power + 1 + Math.round(-p.y) % (n - 1)) % n;
-			while (k === pair || this.idle(k) || this.rules > 1 && POWERS[k].id === "shield") k = (k + 1) % n;
+			while (k === pair || this.idle(k) || this.rules > 1 && POWERS$1[k].id === "shield") k = (k + 1) % n;
 			p.power = k;
 		}
 	}
@@ -2094,7 +2144,7 @@ var Climb = class {
 			lava.frozen = 9;
 			lava.warn = lava.rage = 0;
 		} else if (id === "boost") this.blast();
-		else this.until[id] = this.metres + POWERS.find((q) => q.id === id).span;
+		else this.until[id] = this.metres + POWERS$1.find((q) => q.id === id).span;
 	}
 	/** Powers in use: metres (seconds for ice, hits for the shield) that are left. */
 	powers() {
@@ -3450,6 +3500,23 @@ var Store = class {
 		this.settled(winner);
 		this.settled(loser);
 	}
+	/** Characters have no user account, board entry or social activity. */
+	rateBot(id, skin, win, played) {
+		const u = this.data.users[id];
+		if (!u) return null;
+		const before = u.cups ?? 0;
+		u.cups = Math.max(0, before + (win ? played ? 12 : 0 : -4));
+		u.peak = Math.max(u.peak ?? 0, u.cups);
+		u.rated = (u.rated ?? 0) + 1;
+		if (win) u.wins = (u.wins ?? 0) + 1;
+		const vs = (u.rivals ??= {})[skin] ??= [0, 0];
+		vs[win ? 0 : 1]++;
+		this.dirty = true;
+		return {
+			cups: u.cups,
+			diff: u.cups - before
+		};
+	}
 	/** Moves the cups of a random duel. Both players must be known to the server. */
 	rate(winner, loser) {
 		const w = this.data.users[winner], l = this.data.users[loser];
@@ -3750,6 +3817,932 @@ var FriendNotices = class {
 		}
 	}
 };
+const TOUCH = 49.4;
+/** Ticks a knocked blob cannot be knocked again, so nobody gets juggled. */
+const SAFE = 90;
+/** Ticks both ignore each other after a contact: one hit is one hit. */
+const REST = 10;
+/** Own inputs act 25 ms later: nobody notices, but the rival's phone gets a head start and rewinds less. */
+const DELAY = 3;
+const SNAP = 4;
+const HISTORY = 64;
+const KEYS = [
+	"x",
+	"y",
+	"vx",
+	"vy",
+	"lx",
+	"ly",
+	"nx",
+	"ny",
+	"slide",
+	"charge",
+	"lock",
+	"launches",
+	"pcd",
+	"stuckT",
+	"airT",
+	"ox",
+	"oy",
+	"gems",
+	"dead",
+	"at",
+	"cannon",
+	"lastBody"
+];
+const OWN = [
+	"spent",
+	"metres",
+	"safe",
+	"deadAt"
+];
+/** Everything that belongs to one player; swapped in and out of the simulation. */
+var Fighter = class {
+	x = 0;
+	y = 0;
+	vx = 0;
+	vy = 0;
+	lx = 0;
+	ly = 0;
+	nx = 0;
+	ny = -1;
+	slide = 0;
+	charge = 0;
+	lock = 0;
+	launches = 0;
+	pcd = 0;
+	stuckT = 0;
+	airT = 0;
+	ox = 0;
+	oy = 0;
+	gems = 0;
+	dead = false;
+	at = null;
+	cannon = null;
+	lastBody = null;
+	spent = 0;
+	metres = 0;
+	safe = 0;
+	deadAt = -1;
+};
+function copy(from, to) {
+	const a = from, b = to;
+	for (const k of KEYS) b[k] = a[k];
+	for (const k of OWN) b[k] = a[k];
+}
+/** Both blobs need free sky at the start: whatever hangs low over their heads goes away. */
+function clearStart(b) {
+	const s = b.sim, home = s.bodies[0], low = new Set(s.bodies.filter((o) => o !== home && [-110, 110].some((x) => near(o, x, -110, 125))));
+	s.bodies = s.bodies.filter((o) => !low.has(o));
+	s.hazards = s.hazards.filter((h) => !(h.body && low.has(h.body)) && [-110, 110].every((x) => hyp(h.x - x, h.y + 110) > 200));
+}
+var DuelSim = class {
+	sim = new Sim();
+	/** Next tick to simulate. */
+	tick = 0;
+	f = [new Fighter(), new Fighter()];
+	side;
+	/** First tick at which launches are allowed. */
+	go;
+	/** New things to show; the game drains it every frame. */
+	out = [];
+	/** Rival ticks known completely: nothing before this can change any more. */
+	heard = 0;
+	/** Diagnostics: rewinds, replayed ticks and forced corrections. */
+	stats = {
+		rewinds: 0,
+		replayed: 0,
+		fixes: 0
+	};
+	over = false;
+	/** Training: the rival lives on this very phone, so everything is known at once. */
+	local = false;
+	onChunk = () => {};
+	onDrop = () => {};
+	seed;
+	t0;
+	rest = 0;
+	inputs = [];
+	mine = [];
+	acked = 0;
+	got = 0;
+	snaps = [];
+	shown = [];
+	fixes = /* @__PURE__ */ new Map();
+	chunks = /* @__PURE__ */ new Map();
+	dyn = [];
+	low = 0;
+	high = -1;
+	gooEnd = 0;
+	constructor(seed, side, ms, onChunk, onDrop) {
+		this.seed = seed;
+		this.side = side;
+		this.t0 = -ms / 1e3;
+		this.go = Math.ceil(ms / 1e3 / STEP);
+		if (onChunk) this.onChunk = onChunk;
+		if (onDrop) this.onDrop = onDrop;
+		this.sim.air = 1;
+		this.sim.occupants = this.f;
+		this.f.forEach((p, i) => {
+			p.x = p.ox = i ? 110 : -110;
+			p.y = p.oy = -30;
+		});
+		this.window();
+		this.use(side);
+	}
+	get time() {
+		return this.t0 + this.tick * STEP;
+	}
+	goo() {
+		return this.over ? this.gooEnd : duelGoo(this.time);
+	}
+	ammo(side = this.side) {
+		return this.f[side].gems - this.f[side].spent;
+	}
+	/** Final for both phones: every rival input up to this tick is known. */
+	settled(tick) {
+		return this.heard > tick;
+	}
+	use(i) {
+		const s = this.sim, p = this.f[i];
+		for (const k of KEYS) s[k] = p[k];
+	}
+	keep(i) {
+		const s = this.sim, p = this.f[i];
+		for (const k of KEYS) p[k] = s[k];
+	}
+	/** Chunks appear long before anyone can touch them, so the moment they are added never matters. */
+	window() {
+		const top = Math.min(this.f[0].y, this.f[1].y), high = Math.max(this.high, Math.floor(Math.max(0, -top) / CLIMB_CHUNK) + 2);
+		const low = Math.max(this.low, Math.floor(Math.max(0, -this.goo()) / CLIMB_CHUNK) - 2);
+		if (high === this.high && low === this.low) return;
+		for (let i = this.high + 1; i <= high; i++) {
+			const b = climbChunk(i, this.seed);
+			if (!i) clearStart(b);
+			this.chunks.set(i, b);
+			this.onChunk(b);
+		}
+		for (let i = this.low; i < low; i++) {
+			const b = this.chunks.get(i);
+			this.chunks.delete(i);
+			if (b) this.onDrop(b);
+		}
+		this.high = high;
+		this.low = low;
+		const s = this.sim, all = [...this.chunks.values()];
+		for (const f of [
+			"bodies",
+			"hazards",
+			"lasers",
+			"picks",
+			"wells"
+		]) s[f] = all.flatMap((b) => b.sim[f]);
+		this.dyn = s.bodies.filter((b) => b.kind === "barrel" || b.kind === "rocket" || b.crumble);
+	}
+	save() {
+		const s = this.snaps.length >= HISTORY ? this.snaps.shift() : {
+			tick: 0,
+			f: [new Fighter(), new Fighter()],
+			rest: 0,
+			bodies: [],
+			bn: [],
+			picks: [],
+			pn: []
+		};
+		s.tick = this.tick;
+		s.rest = this.rest;
+		copy(this.f[0], s.f[0]);
+		copy(this.f[1], s.f[1]);
+		s.bodies = this.dyn;
+		s.picks = this.sim.picks;
+		let i = 0;
+		for (const b of s.bodies) {
+			const n = s.bn;
+			n[i++] = b.x;
+			n[i++] = b.y;
+			n[i++] = b.a;
+			n[i++] = b.vx;
+			n[i++] = b.vy;
+			n[i++] = b.w;
+			n[i++] = +b.off;
+			n[i++] = b.tm;
+			n[i++] = b.st;
+		}
+		i = 0;
+		for (const p of s.picks) {
+			s.pn[i++] = +p.off;
+			s.pn[i++] = p.tm;
+		}
+		this.snaps.push(s);
+	}
+	load(s) {
+		this.tick = s.tick;
+		this.rest = s.rest;
+		copy(s.f[0], this.f[0]);
+		copy(s.f[1], this.f[1]);
+		let i = 0;
+		for (const b of s.bodies) {
+			const n = s.bn;
+			b.x = n[i++];
+			b.y = n[i++];
+			b.a = n[i++];
+			b.vx = n[i++];
+			b.vy = n[i++];
+			b.w = n[i++];
+			b.off = !!n[i++];
+			b.tm = n[i++];
+			b.st = n[i++];
+			b.ca = this.sim.cos(b.a);
+			b.sa = this.sim.sin(b.a);
+		}
+		i = 0;
+		for (const p of s.picks) {
+			p.off = !!s.pn[i++];
+			p.tm = s.pn[i++];
+		}
+		this.sim.t = this.t0 + (this.tick - 1) * STEP + STEP;
+		this.sim.settle();
+	}
+	/** Rewinds to the last snapshot not later than `tick`, then replays to the present. */
+	replay(tick) {
+		const now = this.tick;
+		if (tick >= now) return;
+		while (this.snaps.length > 1 && this.snaps[this.snaps.length - 1].tick > tick) this.snaps.pop();
+		const s = this.snaps[this.snaps.length - 1];
+		if (!s) return;
+		for (const e of this.shown) if (e.tick >= s.tick) e.live = false;
+		this.load(s);
+		this.snaps.pop();
+		this.stats.rewinds++;
+		this.stats.replayed += now - this.tick;
+		while (this.tick < now) this.step();
+		this.use(this.side);
+	}
+	advance(tick) {
+		while (this.tick < tick) this.step();
+		if (this.local) this.heard = this.tick + DELAY;
+		this.use(this.side);
+	}
+	/** An input of the training rival. */
+	inject(kind, dx = 0, dy = 0, p = 0) {
+		this.add({
+			tick: this.tick + DELAY,
+			side: 1 - this.side,
+			kind,
+			dx,
+			dy,
+			p
+		});
+		this.trim();
+	}
+	/** Where a launch of the given blob would go. */
+	aim(side, dx, dy, p, out) {
+		this.use(side);
+		const n = this.sim.preview(dx, dy, p, out);
+		this.use(this.side);
+		return n;
+	}
+	trim() {
+		const old = this.snaps[0]?.tick ?? 0;
+		if (this.inputs.length > 60) this.inputs = this.inputs.filter((i) => i.tick >= old);
+	}
+	step() {
+		const s = this.sim, T = this.tick;
+		if (T % SNAP === 0) this.save();
+		const fix = this.fixes.get(T);
+		if (fix) this.adopt(1 - this.side, fix);
+		s.t = this.time;
+		for (const i of this.inputs) if (i.tick === T) this.apply(i);
+		this.window();
+		s.stepWorld(STEP);
+		this.collect(-1);
+		const goo = this.over ? this.gooEnd : duelGoo(s.t);
+		for (let i = 0; i < 2; i++) {
+			const p = this.f[i], was = p.dead;
+			this.use(i);
+			s.stepPlayer(STEP);
+			if (!s.dead) {
+				if (Math.abs(s.x) > 540 && !s.at) {
+					s.x = clamp(s.x, -540, 540);
+					if (s.vx * s.x > 0) s.vx *= -.65;
+				}
+				if (s.y > goo - 12) {
+					if (this.over) {
+						s.at = null;
+						s.y = goo - 12;
+						s.vy = -900;
+					} else {
+						s.dead = true;
+						s.at = s.cannon = null;
+					}
+				}
+			}
+			this.keep(i);
+			if (p.safe > 0) p.safe--;
+			if (p.dead && !was) p.deadAt = T;
+			if (!p.dead) p.metres = Math.max(p.metres, Math.floor((-20 - p.y) / 30));
+			this.collect(i);
+		}
+		this.clash();
+		this.tick++;
+	}
+	apply(i) {
+		const p = this.f[i.side];
+		if (p.dead || this.tick < this.go) return;
+		if (i.kind === 1) {
+			if (this.ammo(i.side) < 4) return;
+			p.spent += 4;
+			this.show({
+				type: "ink",
+				x: p.x,
+				y: p.y,
+				nx: 0,
+				ny: -1,
+				v: 0
+			}, i.side);
+			return;
+		}
+		this.use(i.side);
+		this.sim.launch(i.dx, i.dy, i.p);
+		this.keep(i.side);
+		this.collect(i.side);
+	}
+	collect(side) {
+		const e = this.sim.events;
+		for (const q of e) this.show(q, side);
+		e.length = 0;
+	}
+	/** Replayed moments that were already shown stay silent, even if they moved by a few ticks. */
+	show(e, side) {
+		const old = this.shown.find((q) => !q.live && q.side === side && q.type === e.type && Math.abs(q.tick - this.tick) < 16);
+		if (old) {
+			old.live = true;
+			old.tick = this.tick;
+			return;
+		}
+		this.shown.push({
+			side,
+			type: e.type,
+			tick: this.tick,
+			live: true
+		});
+		if (this.shown.length > 160) this.shown.splice(0, 60);
+		this.out.push({
+			...e,
+			side,
+			tick: this.tick
+		});
+	}
+	clash() {
+		if (this.rest > 0) {
+			this.rest--;
+			return;
+		}
+		const [a, b] = this.f;
+		if (a.dead || b.dead || a.cannon || b.cannon || a.at && b.at || this.over) return;
+		const dx = b.x - a.x, dy = b.y - a.y, d = hyp(dx, dy);
+		if (d >= TOUCH) return;
+		const nx = d > .01 ? dx / d : 1, ny = d > .01 ? dy / d : 0;
+		const closing = (a.vx - b.vx - this.ground(b, 0) + this.ground(a, 0)) * nx + (a.vy - b.vy - this.ground(b, 1) + this.ground(a, 1)) * ny;
+		if (closing <= 0) return;
+		this.rest = REST;
+		const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+		if (!a.at && !b.at) {
+			const va = a.vx * nx + a.vy * ny, vb = b.vx * nx + b.vy * ny, push = Math.max(0, 260 - closing) / 2, gap = (TOUCH - d) / 2;
+			const ka = vb - va - push, kb = va - vb + push;
+			a.vx += nx * ka;
+			a.vy += ny * ka;
+			b.vx += nx * kb;
+			b.vy += ny * kb;
+			a.x -= nx * gap;
+			a.y -= ny * gap;
+			b.x += nx * gap;
+			b.y += ny * gap;
+			a.charge = Math.max(1, a.charge);
+			b.charge = Math.max(1, b.charge);
+			this.show({
+				type: closing >= 380 ? "clash" : "bump",
+				x: cx,
+				y: cy,
+				nx,
+				ny,
+				v: closing,
+				id: -1
+			}, -1);
+			return;
+		}
+		const ai = a.at ? 1 : 0, hit = this.f[ai], vic = this.f[1 - ai], k = ai ? -1 : 1, mx = nx * k, my = ny * k;
+		hit.x = vic.x - mx * TOUCH;
+		hit.y = vic.y - my * TOUCH;
+		hit.charge = Math.max(1, hit.charge);
+		if (closing < 380 || vic.safe > 0) {
+			const back = Math.max(closing * 1.45, closing + 200);
+			hit.vx -= mx * back;
+			hit.vy -= my * back;
+			this.show({
+				type: "bump",
+				x: cx,
+				y: cy,
+				nx: mx,
+				ny: my,
+				v: closing,
+				id: 1 - ai
+			}, -1);
+			return;
+		}
+		let ox = mx, oy = my;
+		if (mx * vic.nx + my * vic.ny < .25) {
+			const tx = -vic.ny, ty = vic.nx, along = mx * tx + my * ty;
+			const way = Math.abs(along) > .12 ? Math.sign(along) : Math.sign(hit.vx * tx + hit.vy * ty) || (vic.x > 0 ? -1 : 1) * (Math.sign(tx) || 1);
+			ox = tx * way * .8 + vic.nx * .6;
+			oy = ty * way * .8 + vic.ny * .6;
+		}
+		const v = clamp(closing * .9 + 120, 520, 980), gx = this.ground(vic, 0), gy = this.ground(vic, 1);
+		hit.vx -= mx * closing;
+		hit.vy -= my * closing;
+		vic.lastBody = vic.at;
+		vic.at = null;
+		vic.lock = .16;
+		vic.stuckT = vic.airT = 0;
+		vic.vx = ox * v + gx;
+		vic.vy = oy * v + gy;
+		vic.charge = Math.max(1, vic.charge);
+		vic.safe = SAFE;
+		this.show({
+			type: "clash",
+			x: cx,
+			y: cy,
+			nx: ox,
+			ny: oy,
+			v: closing,
+			id: 1 - ai
+		}, -1);
+	}
+	/** Speed of the surface a blob holds on to. */
+	ground(p, axis) {
+		const b = p.at;
+		return b ? axis ? b.vy + b.w * (p.x - b.x) : b.vx - b.w * (p.y - b.y) : 0;
+	}
+	/** Registers an own input; it takes effect a blink later on both phones. */
+	input(kind, dx = 0, dy = 0, p = 0) {
+		const q = (v) => Math.round(v * 1e4) / 1e4;
+		const i = {
+			tick: this.tick + DELAY,
+			side: this.side,
+			kind,
+			dx: q(dx),
+			dy: q(dy),
+			p: q(p)
+		};
+		this.mine.push(i);
+		this.add(i);
+	}
+	add(i) {
+		this.inputs.push(i);
+		this.inputs.sort((a, b) => a.tick - b.tick || a.side - b.side);
+	}
+	/** Every packet repeats all inputs the rival has not confirmed, so losing one costs nothing. */
+	packet(round, lead) {
+		let s = [];
+		for (let i = this.snaps.length - 1; i >= 0; i--) {
+			const q = this.snaps[i], p = q.f[this.side];
+			if (q.tick > this.heard) continue;
+			if (!p.dead) s = [
+				q.tick,
+				p.x,
+				p.y,
+				p.vx,
+				p.vy,
+				p.at ? 1 : 0,
+				p.charge,
+				p.gems
+			];
+			break;
+		}
+		return {
+			t: "n",
+			r: round,
+			k: this.tick + DELAY,
+			a: this.got,
+			f: this.acked,
+			q: this.mine.slice(this.acked, this.acked + 40).map((i) => [
+				i.tick,
+				i.kind,
+				i.dx,
+				i.dy,
+				i.p
+			]),
+			s,
+			l: Math.round(lead * 10) / 10,
+			m: this.f[this.side].metres
+		};
+	}
+	receive(m) {
+		if (this.over) return;
+		this.acked = Math.max(this.acked, Math.min(m.a, this.mine.length));
+		let from = 1e400;
+		m.q.forEach(([tick, kind, dx, dy, p], n) => {
+			if (m.f + n !== this.got) return;
+			this.got++;
+			const at = Math.max(tick, this.snaps[0]?.tick ?? 0);
+			this.add({
+				tick: at,
+				side: 1 - this.side,
+				kind,
+				dx,
+				dy,
+				p
+			});
+			from = Math.min(from, at);
+		});
+		if (m.f <= this.got) this.heard = Math.max(this.heard, m.k);
+		if (from < this.tick) this.replay(from);
+		this.verify(m.s);
+		const old = this.snaps[0]?.tick ?? 0;
+		this.trim();
+		for (const k of this.fixes.keys()) if (k < old) this.fixes.delete(k);
+	}
+	/** Safety net: each player is the authority on own position, should the two worlds ever disagree. */
+	verify(s) {
+		if (s.length < 8 || this.fixes.has(s[0])) return;
+		const p = this.snaps.find((n) => n.tick === s[0])?.f[1 - this.side];
+		if (!p || !p.dead && hyp(p.x - s[1], p.y - s[2]) < 3 && !!p.at === !!s[5]) return;
+		this.stats.fixes++;
+		this.fixes.set(s[0], s);
+		this.replay(s[0]);
+	}
+	adopt(side, s) {
+		const p = this.f[side];
+		p.x = p.ox = s[1];
+		p.y = p.oy = s[2];
+		p.vx = s[3];
+		p.vy = s[4];
+		p.charge = s[6];
+		p.gems = s[7];
+		p.dead = false;
+		p.deadAt = -1;
+		p.at = p.cannon = null;
+		if (!s[5]) return;
+		let best = 36;
+		for (const b of this.sim.bodies) {
+			if (b.off || !near(b, p.x, p.y, best)) continue;
+			const d = closest(b, p.x, p.y);
+			if (d < best) {
+				best = d;
+				p.at = b;
+			}
+		}
+		if (p.at) {
+			const b = p.at, dx = p.x - b.x, dy = p.y - b.y;
+			p.lx = dx * b.ca + dy * b.sa;
+			p.ly = -dx * b.sa + dy * b.ca;
+			p.vx = p.vy = 0;
+		}
+	}
+	/** The server has decided the round: no more deaths, no more corrections, the survivor may dance. */
+	finish() {
+		this.gooEnd = this.goo();
+		this.over = true;
+		this.sim.immune = true;
+	}
+};
+// src/game/brain.ts
+const ANGLES = 36;
+const POWERS = [
+	1,
+	.78,
+	.55
+];
+const POINTS = 64;
+var Brain = class {
+	d;
+	side;
+	r;
+	path = /* @__PURE__ */ new Float32Array(128);
+	/** The search is spread over frames: phones have better things to do. */
+	step = 0;
+	best = -1e400;
+	shot = null;
+	wait = .4;
+	was = false;
+	/** Height of the last take-off and how many jumps in a row have led nowhere: a stuck bot gets creative. */
+	from = 0;
+	stale = 0;
+	style;
+	skill;
+	constructor(d, side, seed, style, cups = 0) {
+		this.d = d;
+		this.side = side;
+		this.r = rng(seed ^ 24301);
+		this.style = style;
+		this.skill = style ? clamp(cups / 1e3, 0, 1) : .6;
+	}
+	play(kind, x = 0, y = 0, p = 0) {
+		if (this.side === this.d.side) this.d.input(kind, x, y, p);
+		else this.d.inject(kind, x, y, p);
+	}
+	think(dt) {
+		const { d } = this, me = d.f[this.side], foe = d.f[1 - this.side];
+		if (d.over || me.dead || d.tick < d.go) return;
+		const free = !me.at && !me.cannon;
+		if (!(!!me.at || !!me.cannon || free && me.charge > 0 && me.vy > 60)) {
+			this.was = false;
+			return;
+		}
+		if (!this.was) {
+			this.was = true;
+			this.reset();
+			const lead = me.metres - foe.metres, hot = d.goo() - me.y < 380;
+			this.wait = free ? .08 + this.r() * .2 : clamp(.5 + lead * .05 + this.r() * .6, .28, 1.7) * (hot ? .45 : 1);
+			if (this.style) this.wait *= (1.45 - this.skill * .7) * (this.style === "swift" ? .72 : this.style === "precise" ? 1.18 : 1);
+		}
+		this.wait -= dt;
+		for (let i = 0; i < 8; i++) this.look();
+		if (this.wait > 0 || this.step < ANGLES * POWERS.length) return;
+		if (d.ammo(this.side) >= 4 && this.r() < (this.style === "ink" ? .88 : .35)) this.play(1);
+		const s = this.shot;
+		this.was = false;
+		if (!s) return;
+		const error = this.style ? (.38 - this.skill * .3) * (this.style === "precise" ? .65 : 1) : .13;
+		const a = Math.atan2(s[1], s[0]) + (this.r() - .5) * error, p = clamp(s[2] * (.95 + this.r() * .1), .05, 1);
+		this.play(0, Math.cos(a), Math.sin(a), p);
+	}
+	reset() {
+		const y = this.d.f[this.side].y;
+		if (this.d.f[this.side].at) {
+			this.stale = y < this.from - 40 ? 0 : this.stale + 1;
+			this.from = y;
+		}
+		this.step = 0;
+		this.best = -1e400;
+		this.shot = null;
+	}
+	look() {
+		if (this.step >= ANGLES * POWERS.length) return;
+		const k = this.step++, { d, path } = this, me = d.f[this.side], a = k % ANGLES / ANGLES * TAU, p = POWERS[Math.floor(k / ANGLES)];
+		const dx = Math.cos(a), dy = Math.sin(a);
+		if (me.at && dx * me.nx + dy * me.ny < .1) return;
+		const n = d.aim(this.side, dx, dy, p, path), x = path[n * 2 - 2], y = path[n * 2 - 1];
+		let score = me.y - y + this.r() * (60 + this.stale * 260);
+		if (Math.abs(x) > 540) score -= 400;
+		if (n >= POINTS) score -= this.style === "bold" ? 120 : 700;
+		else for (const b of d.sim.bodies) if (!b.off && near(b, x, y, 32) && closest(b, x, y) < 34) {
+			if (b.kind === "mushroom") score -= 250;
+			else if (this.sharp(b, x, y)) score -= 5e3;
+		}
+		for (let i = 0; i < n; i += 2) {
+			const X = path[i * 2], Y = path[i * 2 + 1];
+			for (const h of d.sim.hazards) if (Math.hypot(h.x - X, h.y - Y) < h.r + 26 + 24) score -= 260;
+			for (const l of d.sim.lasers) if (Math.abs(l.y1 - Y) < 30 && laserOn(l, d.sim.t + i / 60)) score -= 260;
+		}
+		if (y > d.goo() - 120) score -= 3e3;
+		if (score > this.best) {
+			this.best = score;
+			this.shot = [
+				dx,
+				dy,
+				p
+			];
+		}
+	}
+	/** Is the surface next to the point covered with spikes? */
+	sharp(b, x, y) {
+		let least = 1e400, mat = 0;
+		const px = (x - b.x) * b.ca + (y - b.y) * b.sa, py = -(x - b.x) * b.sa + (y - b.y) * b.ca;
+		for (let i = 0; i < b.n; i++) {
+			const j = (i + 1) % b.n, mx = (b.pts[i * 2] + b.pts[j * 2]) / 2, my = (b.pts[i * 2 + 1] + b.pts[j * 2 + 1]) / 2, q = Math.hypot(mx - px, my - py);
+			if (q < least) {
+				least = q;
+				mat = b.mats[i];
+			}
+		}
+		return mat === 3;
+	}
+};
+// server/rivals.ts
+const roster = [
+	[
+		"Шустрик",
+		"Dash",
+		"lime",
+		"cap",
+		"leaf",
+		"swift"
+	],
+	[
+		"Пломбир",
+		"Sundae",
+		"milk",
+		"chef",
+		"",
+		"precise"
+	],
+	[
+		"Пиксель",
+		"Pixel",
+		"neon",
+		"phones",
+		"bolt",
+		"ink"
+	],
+	[
+		"Искра",
+		"Spark",
+		"lava",
+		"horns",
+		"fire",
+		"bold"
+	],
+	[
+		"Моти",
+		"Mochi",
+		"bubble",
+		"cat",
+		"heart",
+		"swift"
+	],
+	[
+		"Север",
+		"North",
+		"frost",
+		"viking",
+		"snow",
+		"precise"
+	],
+	[
+		"Клякса",
+		"Inky",
+		"ink",
+		"top",
+		"bubble",
+		"ink"
+	],
+	[
+		"Манго",
+		"Mango",
+		"honey",
+		"cowboy",
+		"",
+		"bold"
+	],
+	[
+		"Сквозняк",
+		"Breeze",
+		"ghost",
+		"prop",
+		"snow",
+		"swift"
+	],
+	[
+		"Луна",
+		"Luna",
+		"galaxy",
+		"wizard",
+		"star",
+		"precise"
+	],
+	[
+		"Мята",
+		"Mint",
+		"mint",
+		"sprout",
+		"leaf",
+		"ink"
+	],
+	[
+		"Бум",
+		"Boom",
+		"cherry",
+		"cone",
+		"fire",
+		"bold"
+	],
+	[
+		"Вольт",
+		"Volt",
+		"storm",
+		"pirate",
+		"bolt",
+		"swift"
+	],
+	[
+		"Финик",
+		"Fig",
+		"grape",
+		"shroom",
+		"",
+		"precise"
+	],
+	[
+		"Риф",
+		"Reef",
+		"tide",
+		"coral",
+		"bubble",
+		"ink"
+	],
+	[
+		"Киви",
+		"Kiwi",
+		"melon",
+		"duck",
+		"rainbow",
+		"bold"
+	],
+	[
+		"Лучик",
+		"Ray",
+		"aurora",
+		"halo",
+		"star",
+		"swift"
+	],
+	[
+		"Персик",
+		"Peach",
+		"peach",
+		"hearts",
+		"heart",
+		"precise"
+	],
+	[
+		"Неон",
+		"Glow",
+		"toxic",
+		"party",
+		"bolt",
+		"ink"
+	],
+	[
+		"Комета",
+		"Comet",
+		"void",
+		"unicorn",
+		"rainbow",
+		"bold"
+	]
+];
+function opponent(ru, cups, previous, history) {
+	const pool = roster.filter((q) => "bot-" + q[2] !== previous);
+	const [name, en, skin, hat, trail, style] = pool[randomInt(pool.length)];
+	return {
+		id: "bot-" + skin,
+		name: ru ? name : en,
+		skin,
+		hat,
+		trail,
+		cups: Math.max(0, cups + randomInt(-40, 41)),
+		bot: {
+			style,
+			vs: [...history?.[skin] ?? [0, 0]]
+		}
+	};
+}
+/** Seat 1 runs on the server. Only a player's inputs can affect the outcome. */
+var BotRound = class {
+	brain;
+	sim;
+	lead = -9999;
+	sent = -100;
+	death = -1;
+	constructor(seed, ms, style, cups) {
+		this.sim = new DuelSim(seed, 1, ms);
+		this.brain = new Brain(this.sim, 1, seed, style, cups);
+	}
+	receive(m) {
+		const d = this.sim;
+		if (!Number.isInteger(m.a) || !Number.isInteger(m.f) || m.a < 0 || m.f < 0 || m.k > d.tick + 120) return;
+		if (m.q.some(([t, kind, x, y, p]) => !Number.isInteger(t) || t < 0 || t > m.k || kind !== 1 && (kind !== 0 || Math.hypot(x, y) > 1.001 || p < 0 || p > 1))) return;
+		d.receive({
+			...m,
+			s: []
+		});
+		const lead = d.tick - m.k;
+		this.lead = this.lead === -9999 ? lead : this.lead * .88 + lead * .12;
+	}
+	advance(elapsed, round) {
+		const d = this.sim, target = Math.min(d.tick + 60, Math.floor(elapsed * .12));
+		while (d.tick < target) {
+			const step = Math.min(4, target - d.tick);
+			d.advance(d.tick + step);
+			this.brain.think(step / 120);
+		}
+		d.out.length = 0;
+		const [a, b] = d.f;
+		if (!a.dead && !b.dead) this.death = -1;
+		else if (this.death < 0) this.death = d.tick;
+		const packet = d.tick - this.sent >= 10 ? d.packet(round, this.lead) : null;
+		if (packet) this.sent = d.tick;
+		const done = this.death >= 0 && d.tick - this.death >= 48;
+		const winner = !a.dead ? 0 : !b.dead ? 1 : a.deadAt !== b.deadAt ? +(b.deadAt > a.deadAt) : +(b.metres > a.metres);
+		return {
+			packet,
+			winner: done ? winner : null,
+			played: a.launches > 0,
+			metres: [a.metres, b.metres]
+		};
+	}
+};
 // server/rooms.ts
 /** Duel rooms. Clients simulate themselves; the server pairs them, relays and keeps the score. */
 const ID = /^[a-z0-9_]{0,16}$/;
@@ -3764,6 +4757,7 @@ var Rooms = class {
 	d;
 	/** Players looking for a random rival, longest wait first. */
 	queue = [];
+	simulations = /* @__PURE__ */ new Map();
 	/** Rated matches of the same two people within a day: friends should not pump cups. */
 	pairs = /* @__PURE__ */ new Map();
 	told = 0;
@@ -3858,6 +4852,7 @@ var Rooms = class {
 			id,
 			name,
 			tg: !!u,
+			ru: m.lang === "ru",
 			skin: ID.test(m.skin) ? m.skin : "drop",
 			hat: ID.test(m.hat) ? m.hat : "",
 			trail: ID.test(m.trail) ? m.trail : "",
@@ -3956,7 +4951,7 @@ var Rooms = class {
 				this.leave(c);
 				return;
 			case "seek":
-				if (m.on) this.seek(c);
+				if (m.on) this.seek(c, m.bots === true);
 				else this.unseek(c);
 				return;
 			case "pal":
@@ -4013,24 +5008,25 @@ var Rooms = class {
 				if (!r.over) break;
 				me.again = true;
 				peer?.send({ t: "again" });
-				if (r.seats.length === 2 && r.seats.every((s) => s.again && s.c)) {
+				if (r.seats.length === 2 && r.seats.every((s) => s.p.bot || s.again && s.c)) {
 					r.score = [0, 0];
 					r.round = 0;
 					this.go(r);
 				}
 				break;
 			case "dead":
+				if (this.simulations.has(r)) break;
 				if (r.live && m.round === r.round && Date.now() >= r.startAt && !me.dead) {
 					me.dead = Math.max(1, num(m.k, 1e6));
 					me.m = Math.round(Math.max(0, num(m.m, 99999)));
 					this.judge(r);
 				}
 				break;
-			case "n":
+			case "n": {
 				if (!r.live || m.r !== r.round || !Array.isArray(m.q) || !Array.isArray(m.s)) break;
 				me.heard = Date.now();
 				if (!me.dead) me.m = Math.round(Math.max(0, num(m.m, 99999)));
-				peer?.send({
+				const packet = {
 					t: "n",
 					r: m.r,
 					k: num(m.k, 1e6),
@@ -4040,8 +5036,12 @@ var Rooms = class {
 					m: me.m,
 					q: m.q.slice(0, 40).map((q) => Array.from({ length: 5 }, (_, k) => num(q?.[k], 1e6))),
 					s: m.s.slice(0, 8).map((v) => num(v, 1e7))
-				});
+				};
+				const bot = this.simulations.get(r);
+				if (bot) bot.receive(packet);
+				else peer?.send(packet);
 				break;
+			}
 			case "emo": peer?.send({
 				t: "emo",
 				e: Math.floor(Math.abs(num(m.e, 63)))
@@ -4155,7 +5155,7 @@ var Rooms = class {
 	go(r) {
 		const ms = this.d.countdown ?? (r.rnd && !r.met ? 5800 : 3400), [a, b] = r.seats;
 		r.met = true;
-		for (const s of r.seats) s.p.cups = this.d.store.data.users[s.p.id]?.cups ?? 0;
+		for (const s of r.seats) if (!s.p.bot) s.p.cups = this.d.store.data.users[s.p.id]?.cups ?? 0;
 		if (a.c) a.c.last = b.p.id;
 		if (b.c) b.c.last = a.p.id;
 		clearTimeout(r.timer);
@@ -4180,6 +5180,20 @@ var Rooms = class {
 			score: r.score
 		};
 		for (const s of r.seats) s.c?.conn.send(m);
+		if (b.p.bot) {
+			if (r.round === 1) r.played = false;
+			const bot = new BotRound(m.seed, ms, b.p.bot.style, b.p.cups ?? 0);
+			this.simulations.set(r, bot);
+			r.timer = setInterval(() => {
+				const state = bot.advance(Date.now() - r.at, r.round);
+				if (state.packet) a.c?.conn.send(state.packet);
+				[a.m, b.m] = state.metres;
+				if (state.winner !== null) {
+					r.played ||= state.played;
+					this.finish(r, state.winner);
+				}
+			}, 32);
+		}
 	}
 	/** Deaths are compared by the shared match clock, not by whose message was faster. */
 	judge(r) {
@@ -4193,6 +5207,7 @@ var Rooms = class {
 	}
 	finish(r, w, quit) {
 		if (!r.live) return;
+		this.simulations.delete(r);
 		clearTimeout(r.timer);
 		r.timer = void 0;
 		r.live = false;
@@ -4210,16 +5225,23 @@ var Rooms = class {
 			...cups
 		});
 		if (r.over) {
+			if (r.seats[1].p.bot) r.seats[1].p.bot.vs[w]++;
 			this.d.store.result(r.seats[w].p.id, r.seats[1 - w].p.id);
 			for (const s of r.seats) this.push(s.p.id);
 		} else r.timer = setTimeout(() => this.go(r), this.d.pause ?? 3200);
 	}
-	seek(c) {
-		if (this.queue.some((q) => q.c === c) || c.room?.rnd && !c.room.over) return;
+	seek(c, bots) {
+		if (c.room?.rnd && !c.room.over) return;
+		const current = this.queue.find((q) => q.c === c);
+		if (current) {
+			current.fallback = bots ? current.fallback ?? Date.now() + randomInt(4e3, 6001) : void 0;
+			return;
+		}
 		this.leave(c);
 		this.queue.push({
 			c,
-			at: Date.now()
+			at: Date.now(),
+			fallback: bots ? Date.now() + randomInt(4e3, 6001) : void 0
 		});
 		this.match();
 		this.spread();
@@ -4260,11 +5282,36 @@ var Rooms = class {
 				}
 			}
 			if (best) this.pair(a.c, best.c);
-			else if (!a.rung && now - a.at > 5e3) {
+			else if (!a.fallback && !a.rung && now - a.at > 5e3) {
 				a.rung = true;
 				const hour = new Date(now + 108e5).getUTCHours();
 				if (hour >= 10 && hour < 23) for (const id of this.d.store.ringers(now, (q) => q === a.c.id || this.online.has(q))) this.d.note?.("seek", id, a.c.name);
 			}
+		}
+		for (const { c, fallback } of [...this.queue]) {
+			if (!fallback || now < fallback || c.away || this.simulations.size >= 32) continue;
+			this.unseek(c);
+			const r = this.open(), p = this.player(c);
+			r.rnd = true;
+			c.room = r;
+			const bot = opponent(c.ru, cups(c), c.last, this.d.store.data.users[c.id]?.rivals);
+			r.seats = [{
+				p,
+				c,
+				again: false,
+				dead: 0,
+				m: 0,
+				heard: 0
+			}, {
+				p: bot,
+				c: null,
+				again: false,
+				dead: 0,
+				m: 0,
+				heard: 0
+			}];
+			this.announce(r);
+			this.go(r);
 		}
 	}
 	pair(a, b) {
@@ -4292,6 +5339,14 @@ var Rooms = class {
 			at: now
 		};
 		if (isGuest(a) || isGuest(b)) return null;
+		const rival = r.seats[1].p;
+		if (rival.bot) {
+			const d = this.d.store.rateBot(a, rival.skin, w === 0, !!r.played);
+			return d ? {
+				cups: [d.cups, rival.cups ?? 0],
+				diff: [d.diff, 0]
+			} : null;
+		}
 		if (now - p.at > 864e5) {
 			p.n = 0;
 			p.at = now;
