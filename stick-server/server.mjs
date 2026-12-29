@@ -3138,6 +3138,7 @@ var Store = class {
 		days: {},
 		log: {},
 		news: [],
+		notices: [],
 		salt: "",
 		league: {},
 		podium: {
@@ -3370,16 +3371,24 @@ var Store = class {
 	ask(from, to) {
 		const { users } = this.data, u = users[to];
 		if (!users[from] || !u || from === to || u.friends[from]) return false;
-		const fresh = !u.asks?.[from];
-		(u.asks ??= {})[from] = Date.now();
+		if (u.asks?.[from]) return false;
+		const at = Date.now();
+		(u.asks ??= {})[from] = at;
 		const all = Object.entries(u.asks).sort((a, b) => b[1] - a[1]);
 		if (all.length > 30) u.asks = Object.fromEntries(all.slice(0, 30));
+		this.data.notices.push({
+			from,
+			to,
+			at,
+			next: at,
+			tries: 0
+		});
 		this.dirty = true;
-		return fresh;
+		return true;
 	}
 	asks(id) {
 		const { users } = this.data;
-		return Object.keys(users[id]?.asks ?? {}).filter((f) => users[f]).map((f) => ({
+		return Object.entries(users[id]?.asks ?? {}).filter(([f]) => users[f]).sort((a, b) => b[1] - a[1]).map(([f]) => ({
 			k: this.keyOf(f),
 			look: this.lookOf(f),
 			name: users[f].name,
@@ -3407,6 +3416,7 @@ var Store = class {
 		if (users[id]?.code) this.codes.delete(users[id].code);
 		delete users[id];
 		this.data.news = this.data.news.filter((n) => n !== id);
+		this.data.notices = this.data.notices.filter((n) => n.from !== id && n.to !== id);
 		for (const u of Object.values(users)) {
 			delete u.friends[id];
 			delete u.asks?.[id];
@@ -3699,6 +3709,35 @@ var News = class {
 			this.next = now + (ok ? GAP : RETRY);
 		} finally {
 			this.busy = false;
+		}
+	}
+};
+// server/friend-notices.ts
+/** A live game connection doesn't mean the player saw the request.
+* The bot gets the same offers even while the app is open. */
+var FriendNotices = class {
+	sending = /* @__PURE__ */ new Set();
+	store;
+	send;
+	constructor(store, send) {
+		this.store = store;
+		this.send = send;
+	}
+	async tick(linked, now = Date.now()) {
+		const data = this.store.data, { users, notices } = data;
+		if (!notices.length) return;
+		data.notices = notices.filter((n) => users[n.to]?.asks?.[n.from] === n.at && now - n.at < 864e5);
+		if (notices.length !== data.notices.length) this.store.touched();
+		if (!linked) return;
+		const n = data.notices.find((q) => q.next <= now && !this.sending.has(q.to));
+		if (!n) return;
+		this.sending.add(n.to);
+		try {
+			if (await this.send(n.to, users[n.from].name, users[n.to].lang === "ru") || ++n.tries >= 3) data.notices = data.notices.filter((q) => q !== n);
+			else n.next = now + (n.tries === 1 ? 12e4 : 6e5);
+			this.store.touched();
+		} finally {
+			this.sending.delete(n.to);
 		}
 	}
 };
@@ -4281,15 +4320,17 @@ var Rooms = class {
 		c.conn.send({
 			t: "pal",
 			s: "sent",
-			name: users[to].name
+			name: users[to].name,
+			rival: c.last === to
 		});
+		if (!fresh) return;
 		this.push(to);
 		for (const q of here ?? []) q.conn.send({
 			t: "pal",
 			s: "wants",
-			name: c.name
+			name: c.name,
+			rival: q.last === c.id
 		});
-		if (!here && fresh && !key) this.d.note?.("pal", to, c.name);
 	}
 	united(a, b) {
 		const { users } = this.d.store.data;
@@ -4298,7 +4339,8 @@ var Rooms = class {
 			for (const c of this.online.get(x) ?? []) c.conn.send({
 				t: "pal",
 				s: "both",
-				name: users[y]?.name ?? ""
+				name: users[y]?.name ?? "",
+				rival: c.last === y
 			});
 		}
 	}
@@ -4534,6 +4576,13 @@ const challenge = (to, from, code, waiting = false) => ask({
 }, 9e3);
 const news = new News(store, (m) => ask({ news: m }, 12e4));
 setInterval(() => void news.tick(!!agent), 3e3);
+const notices = new FriendNotices(store, (to, from, ru) => ask({
+	note: "pal",
+	to,
+	from,
+	ru
+}, 12e4));
+setInterval(() => void notices.tick(!!agent), 1e3);
 function isAgent(q) {
 	const a = Buffer.from(q.headers.authorization ?? ""), b = Buffer.from("Bearer " + agentKey);
 	return !!agentKey && a.length === b.length && timingSafeEqual(a, b);
