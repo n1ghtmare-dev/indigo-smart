@@ -3288,6 +3288,9 @@ var Store = class {
 			this.dirty = true;
 		}
 	}
+	placeOf(cups) {
+		return cups ? 1 + Object.values(this.data.users).filter((q) => (q.cups ?? 0) > cups).length : 0;
+	}
 	profile(id, viewer, online) {
 		const { users } = this.data, u = users[id], cups = u.cups ?? 0, vs = users[viewer]?.friends[id];
 		let lv = 0;
@@ -3306,7 +3309,7 @@ var Store = class {
 			...u.asks?.[viewer] ? { sent: true } : {},
 			cups,
 			peak: Math.max(u.peak ?? 0, cups),
-			place: cups ? 1 + Object.values(users).filter((q) => (q.cups ?? 0) > cups).length : 0,
+			place: this.placeOf(cups),
 			climb: u.best?.[0] ?? 0,
 			lv,
 			stars: u.pr?.stars ?? 0,
@@ -3817,6 +3820,20 @@ var FriendNotices = class {
 		}
 	}
 };
+const HALF_DAY = 432e5;
+const MSK = 108e5;
+/** Two loved classics and three fresh ones; neighbouring sets never share a reaction. */
+function setOf(now) {
+	const p = Math.floor((now + MSK) / HALF_DAY), fresh = 15;
+	const pick = (k) => 5 + k * 4 % fresh;
+	return [
+		2 * p % 5,
+		pick(3 * p),
+		(2 * p + 1) % 5,
+		pick(3 * p + 1),
+		pick(3 * p + 2)
+	];
+}
 const TOUCH = 49.4;
 /** Ticks a knocked blob cannot be knocked again, so nobody gets juggled. */
 const SAFE = 90;
@@ -4522,180 +4539,334 @@ var Brain = class {
 // server/rivals.ts
 const roster = [
 	[
-		"Шустрик",
-		"Dash",
+		"Артём",
+		"Alex",
 		"lime",
 		"cap",
 		"leaf",
-		"swift"
+		"swift",
+		145,
+		210,
+		184,
+		18,
+		46,
+		27
 	],
 	[
-		"Пломбир",
-		"Sundae",
+		"Даня",
+		"Dan",
 		"milk",
 		"chef",
 		"",
-		"precise"
+		"precise",
+		230,
+		310,
+		265,
+		22,
+		58,
+		42
 	],
 	[
-		"Пиксель",
-		"Pixel",
+		"Кирилл",
+		"Kyle",
 		"neon",
 		"phones",
 		"bolt",
-		"ink"
+		"ink",
+		390,
+		460,
+		342,
+		26,
+		71,
+		68
 	],
 	[
-		"Искра",
-		"Spark",
+		"Макс",
+		"Max",
 		"lava",
 		"horns",
 		"fire",
-		"bold"
+		"bold",
+		520,
+		610,
+		418,
+		28,
+		77,
+		94
 	],
 	[
-		"Моти",
-		"Mochi",
+		"Алиса",
+		"Alice",
 		"bubble",
 		"cat",
 		"heart",
-		"swift"
+		"swift",
+		180,
+		240,
+		215,
+		20,
+		54,
+		31
 	],
 	[
-		"Север",
-		"North",
+		"Егор",
+		"Ethan",
 		"frost",
 		"viking",
 		"snow",
-		"precise"
+		"precise",
+		440,
+		510,
+		386,
+		27,
+		74,
+		81
 	],
 	[
-		"Клякса",
-		"Inky",
+		"Никита",
+		"Nick",
 		"ink",
 		"top",
 		"bubble",
-		"ink"
+		"ink",
+		295,
+		360,
+		290,
+		24,
+		63,
+		53
 	],
 	[
-		"Манго",
-		"Mango",
+		"Дима",
+		"Jake",
 		"honey",
 		"cowboy",
 		"",
-		"bold"
+		"bold",
+		120,
+		175,
+		148,
+		14,
+		35,
+		19
 	],
 	[
-		"Сквозняк",
-		"Breeze",
+		"Влад",
+		"Vlad",
 		"ghost",
 		"prop",
 		"snow",
-		"swift"
+		"swift",
+		350,
+		420,
+		312,
+		25,
+		67,
+		61
 	],
 	[
-		"Луна",
-		"Luna",
+		"Соня",
+		"Sofia",
 		"galaxy",
 		"wizard",
 		"star",
-		"precise"
+		"precise",
+		610,
+		720,
+		485,
+		30,
+		86,
+		118
 	],
 	[
-		"Мята",
-		"Mint",
+		"Лиза",
+		"Liza",
 		"mint",
 		"sprout",
 		"leaf",
-		"ink"
+		"ink",
+		95,
+		140,
+		126,
+		12,
+		31,
+		14
 	],
 	[
-		"Бум",
-		"Boom",
+		"Рома",
+		"Ryan",
 		"cherry",
 		"cone",
 		"fire",
-		"bold"
+		"bold",
+		260,
+		330,
+		244,
+		21,
+		55,
+		45
 	],
 	[
-		"Вольт",
-		"Volt",
+		"Илья",
+		"Liam",
 		"storm",
 		"pirate",
 		"bolt",
-		"swift"
+		"swift",
+		485,
+		560,
+		405,
+		29,
+		80,
+		88
 	],
 	[
-		"Финик",
-		"Fig",
+		"Тёма",
+		"Tim",
 		"grape",
 		"shroom",
 		"",
-		"precise"
+		"precise",
+		165,
+		220,
+		172,
+		16,
+		41,
+		24
 	],
 	[
-		"Риф",
-		"Reef",
+		"Саша",
+		"Sasha",
 		"tide",
 		"coral",
 		"bubble",
-		"ink"
+		"ink",
+		320,
+		390,
+		298,
+		23,
+		62,
+		57
 	],
 	[
-		"Киви",
-		"Kiwi",
+		"Полина",
+		"Chloe",
 		"melon",
 		"duck",
 		"rainbow",
-		"bold"
+		"bold",
+		210,
+		285,
+		230,
+		19,
+		50,
+		36
 	],
 	[
-		"Лучик",
-		"Ray",
+		"Маша",
+		"Maya",
 		"aurora",
 		"halo",
 		"star",
-		"swift"
+		"swift",
+		575,
+		660,
+		452,
+		30,
+		83,
+		107
 	],
 	[
-		"Персик",
-		"Peach",
+		"Ксюша",
+		"Kate",
 		"peach",
 		"hearts",
 		"heart",
-		"precise"
+		"precise",
+		135,
+		190,
+		160,
+		15,
+		39,
+		22
 	],
 	[
-		"Неон",
-		"Glow",
+		"Ваня",
+		"Evan",
 		"toxic",
 		"party",
 		"bolt",
-		"ink"
+		"ink",
+		415,
+		495,
+		364,
+		27,
+		72,
+		74
 	],
 	[
-		"Комета",
-		"Comet",
+		"Настя",
+		"Zoe",
 		"void",
 		"unicorn",
 		"rainbow",
-		"bold"
+		"bold",
+		690,
+		780,
+		536,
+		30,
+		88,
+		142
 	]
 ];
-function opponent(ru, cups, previous, history) {
+const bySkin = new Map(roster.map((entry) => [entry[2], entry]));
+function botEntry(skin) {
+	return bySkin.get(skin);
+}
+function opponent(ru, cups, previous, history, keyOf) {
 	const pool = roster.filter((q) => "bot-" + q[2] !== previous);
 	const [name, en, skin, hat, trail, style] = pool[randomInt(pool.length)];
+	const id = "bot-" + skin;
 	return {
-		id: "bot-" + skin,
+		id,
+		...keyOf ? { k: keyOf(id) } : {},
 		name: ru ? name : en,
 		skin,
 		hat,
 		trail,
 		cups: Math.max(0, cups + randomInt(-40, 41)),
+		tg: true,
 		bot: {
 			style,
 			vs: [...history?.[skin] ?? [0, 0]]
 		}
+	};
+}
+function botProfile(skin, k, ru, matchedCups, placeOf, vs, sent) {
+	const e = bySkin.get(skin);
+	if (!e) return null;
+	const [name, en, s, hat, trail, , baseCups, basePeak, climb, lv, stars, wins] = e;
+	const cups = matchedCups ?? baseCups;
+	const peak = Math.max(basePeak, cups);
+	return {
+		k,
+		name: ru ? name : en,
+		look: [
+			s,
+			hat,
+			trail
+		],
+		me: false,
+		fr: false,
+		...vs && vs[0] + vs[1] ? { vs } : {},
+		...sent ? { sent: true } : {},
+		cups,
+		peak,
+		place: placeOf(cups),
+		climb,
+		lv,
+		stars,
+		wins: wins + (vs?.[1] ?? 0)
 	};
 }
 /** Seat 1 runs on the server. Only a player's inputs can affect the outcome. */
@@ -4758,18 +4929,31 @@ var Rooms = class {
 	/** Players looking for a random rival, longest wait first. */
 	queue = [];
 	simulations = /* @__PURE__ */ new Map();
+	/** Opaque profile key → bot skin for profile lookups and friend offers. */
+	botKeys = /* @__PURE__ */ new Map();
+	/** Remembered matched cups per viewer/bot so a rival's profile matches the duel. */
+	botCups = /* @__PURE__ */ new Map();
+	/** Friend offers sent to bots in this server run. */
+	botAsked = /* @__PURE__ */ new Set();
 	/** Rated matches of the same two people within a day: friends should not pump cups. */
 	pairs = /* @__PURE__ */ new Map();
 	told = 0;
 	constructor(d) {
 		this.d = d;
+		for (const entry of roster) this.botKeys.set(d.store.keyOf("bot-" + entry[2]), entry[2]);
 		d.store.onRef = (host, id) => {
 			const on = this.online.get(host);
 			if (on) for (const c of on) this.me(c);
 			else d.note?.("ref", host, d.store.data.users[id]?.name ?? "");
 		};
-		setInterval(() => this.match(), 1e3).unref();
+		setInterval(() => this.match(), 500).unref();
 		setInterval(() => this.sweep(), 6e4).unref();
+	}
+	/** Builds a full player-like profile for a bot key, or null when the key is not a bot. */
+	botProfile(key, viewer, ru) {
+		const skin = this.botKeys.get(key);
+		if (!skin) return null;
+		return botProfile(skin, key, ru, (viewer ? this.botCups.get(`${viewer}:${skin}`) : void 0) ?? this.botCups.get(`:${skin}`), (c) => this.d.store.placeOf(c), viewer ? this.d.store.data.users[viewer]?.rivals?.[skin] : void 0, !!viewer && this.botAsked.has(`${viewer}:${skin}`));
 	}
 	/** Moves the seconds since the last call into the player's total. */
 	clock(id) {
@@ -4951,7 +5135,7 @@ var Rooms = class {
 				this.leave(c);
 				return;
 			case "seek":
-				if (m.on) this.seek(c, m.bots === true);
+				if (m.on) this.seek(c, m.bots !== false);
 				else this.unseek(c);
 				return;
 			case "pal":
@@ -5042,10 +5226,22 @@ var Rooms = class {
 				else peer?.send(packet);
 				break;
 			}
-			case "emo": peer?.send({
-				t: "emo",
-				e: Math.floor(Math.abs(num(m.e, 63)))
-			});
+			case "emo": {
+				const e = Math.floor(Math.abs(num(m.e, 63)));
+				if (peer) peer.send({
+					t: "emo",
+					e
+				});
+				else if (r.seats[1 - i]?.p.bot && Math.random() < .55) setTimeout(() => {
+					if (c.room !== r || r.live) return;
+					const set = setOf(Date.now());
+					c.conn.send({
+						t: "emo",
+						e: set[randomInt(set.length)]
+					});
+				}, randomInt(700, 1500)).unref();
+				break;
+			}
 		}
 	}
 	open() {
@@ -5076,6 +5272,7 @@ var Rooms = class {
 	player(c) {
 		return {
 			id: c.id,
+			...c.tg ? { k: this.d.store.keyOf(c.id) } : {},
 			name: c.name,
 			skin: c.skin,
 			hat: c.hat,
@@ -5104,10 +5301,13 @@ var Rooms = class {
 				t: "room",
 				code: r.code,
 				you: i,
-				players: r.seats.map((q, k) => r.rnd && k !== i ? {
-					...q.p,
-					id: ""
-				} : q.p),
+				players: r.seats.map((q, k) => {
+					const { bot: _, ...pub } = q.p;
+					return r.rnd && k !== i ? {
+						...pub,
+						id: ""
+					} : pub;
+				}),
 				...r.rnd ? { rnd: true } : {},
 				...fr ? { fr } : {}
 			});
@@ -5234,14 +5434,14 @@ var Rooms = class {
 		if (c.room?.rnd && !c.room.over) return;
 		const current = this.queue.find((q) => q.c === c);
 		if (current) {
-			current.fallback = bots ? current.fallback ?? Date.now() + randomInt(4e3, 6001) : void 0;
+			current.fallback = bots ? current.fallback ?? Date.now() + randomInt(2e3, 3501) : void 0;
 			return;
 		}
 		this.leave(c);
 		this.queue.push({
 			c,
 			at: Date.now(),
-			fallback: bots ? Date.now() + randomInt(4e3, 6001) : void 0
+			fallback: bots ? Date.now() + randomInt(2e3, 3501) : void 0
 		});
 		this.match();
 		this.spread();
@@ -5294,7 +5494,9 @@ var Rooms = class {
 			const r = this.open(), p = this.player(c);
 			r.rnd = true;
 			c.room = r;
-			const bot = opponent(c.ru, cups(c), c.last, this.d.store.data.users[c.id]?.rivals);
+			const bot = opponent(c.ru, cups(c), c.last, this.d.store.data.users[c.id]?.rivals, (id) => this.d.store.keyOf(id));
+			this.botCups.set(`${c.id}:${bot.skin}`, bot.cups ?? 0);
+			this.botCups.set(`:${bot.skin}`, bot.cups ?? 0);
 			r.seats = [{
 				p,
 				c,
@@ -5366,7 +5568,21 @@ var Rooms = class {
 	}
 	/** To the last rival, or to anyone by the key from the profile. */
 	pal(c, key) {
-		const { store } = this.d, to = key ? store.byKey(key) : c.last ?? "", users = store.data.users;
+		const { store } = this.d, botSkin = key ? this.botKeys.get(key) : c.last?.startsWith("bot-") ? c.last.slice(4) : void 0;
+		if (botSkin) {
+			if (!c.tg) return;
+			const entry = botEntry(botSkin);
+			if (!entry) return;
+			this.botAsked.add(`${c.id}:${botSkin}`);
+			c.conn.send({
+				t: "pal",
+				s: "sent",
+				name: c.ru ? entry[0] : entry[1],
+				rival: c.last === "bot-" + botSkin
+			});
+			return;
+		}
+		const to = key ? store.byKey(key) : c.last ?? "", users = store.data.users;
 		if (!c.tg || !to || to === c.id || isGuest(to) || !users[to] || users[c.id]?.friends[to]) return;
 		if (users[c.id]?.asks?.[to]) {
 			store.answer(c.id, store.keyOf(to), true);
@@ -5825,10 +6041,13 @@ async function handle(q, r) {
 	if (path === "/profile" && !post) {
 		const viewer = String(player(q)?.id ?? ""), key = u.searchParams.get("k") ?? "";
 		const id = key === "me" ? viewer : store.byKey(key);
-		return id && store.data.users[id] ? json(r, 200, {
+		if (id && store.data.users[id]) return json(r, 200, {
 			...store.profile(id, viewer, rooms.isOnline(id)),
 			...tapes.has(store.keyOf(id), "c") ? { tp: true } : {}
-		}) : json(r, 404);
+		});
+		const ru = viewer ? store.data.users[viewer]?.lang === "ru" : u.searchParams.get("lang") !== "en";
+		const bp = key && key !== "me" ? rooms.botProfile(key, viewer, ru) : null;
+		return bp ? json(r, 200, bp) : json(r, 404);
 	}
 	if (path === "/tape" && !post) {
 		const k = u.searchParams.get("k") ?? "", slot = u.searchParams.get("s") ?? "", t = store.byKey(k) && isSlot(slot) ? await tapes.read(k, slot) : null;
